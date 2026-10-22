@@ -10,7 +10,9 @@ The recording is the real app running a production build against a local Postgre
 through its own REST API (`scripts/demo/`, see [Local demo](#-local-demo)). Still:
 [docs/demo/poster.png](docs/demo/poster.png). Video: [demo.webm](docs/demo/demo.webm), [demo.mp4](docs/demo/demo.mp4).
 
-Live at https://progress.bhushan.fun, behind Google sign-in; there are no public pages.
+Live at https://progress.bhushan.fun, behind Google sign-in. The one public page is the product page,
+[`/about`](https://progress.bhushan.fun/about), which plays the same recording from `public/demo/`
+(`isPublicPath` in `auth.config.ts` is the allowlist).
 
 ## ✨ Features
 

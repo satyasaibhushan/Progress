@@ -1,6 +1,13 @@
 import type { NextAuthConfig } from "next-auth"
 import GoogleProvider from "next-auth/providers/google"
 
+// The product page and its recording (public/demo) are the only pages open without a session.
+const PUBLIC_PATHS = new Set(["/about", "/demo/demo.webm", "/demo/demo.mp4", "/demo/poster.png"])
+
+export function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PATHS.has(pathname)
+}
+
 // Shared provider and authorization callbacks; database session handling lives in lib/auth.ts.
 export const authConfig = {
   providers: [
@@ -14,6 +21,8 @@ export const authConfig = {
   },
   callbacks: {
     authorized({ auth, request: { nextUrl } }) {
+      if (isPublicPath(nextUrl.pathname)) return true
+
       const isLoggedIn = !!auth?.user
       const isOnSignIn = nextUrl.pathname.startsWith("/auth/signin")
 
