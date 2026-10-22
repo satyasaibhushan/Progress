@@ -2,6 +2,16 @@
 
 A full-stack productivity application built with Next.js for managing tasks, habits, groups, and labels with hierarchical organization and progress tracking.
 
+## Demo
+
+![Progress: the dashboard, a task tree expanded, a leaf task ticked complete so its parents' progress moves, the habits calendar, and the dashboard again](docs/demo/demo.gif)
+
+The recording is the real app running a production build against a local Postgres seeded with fictional data
+through its own REST API (`scripts/demo/`, see [Local demo](#-local-demo)). Still:
+[docs/demo/poster.png](docs/demo/poster.png). Video: [demo.webm](docs/demo/demo.webm), [demo.mp4](docs/demo/demo.mp4).
+
+Live at https://progress.bhushan.fun, behind Google sign-in; there are no public pages.
+
 ## ✨ Features
 
 ### Task Management
@@ -114,6 +124,30 @@ A full-stack productivity application built with Next.js for managing tasks, hab
 
 ---
 
+## 🎬 Local demo
+
+Reproduces `docs/demo/` with fictional data and no Google account. The three scripts in `scripts/demo/` only talk to
+the running app and its database: `setup.mjs` creates the demo user and a database session row (the app uses
+database sessions, so no auth code is bypassed), `seed.mjs` creates groups, labels, a task hierarchy, habits, and four
+weeks of habit logs through the REST API, and `capture.mjs` drives one session in Chromium while Playwright records it.
+
+```bash
+docker compose up -d
+npm ci
+cp .env.example .env            # DATABASE_URL as in the example; NEXTAUTH_SECRET any 32+ characters;
+                                # GOOGLE_CLIENT_ID/SECRET can be placeholders, sign-in is not used
+npm run db:deploy
+npm run build && npm run start  # production build, so no dev overlay appears in the recording
+node --env-file=.env scripts/demo/setup.mjs   # prints DEMO_SESSION_TOKEN=…
+DEMO_SESSION_TOKEN=… node scripts/demo/seed.mjs
+PLAYWRIGHT_MODULE=/path/to/node_modules/playwright/index.js DEMO_SESSION_TOKEN=… node scripts/demo/capture.mjs
+```
+
+`capture.mjs` writes `poster.png` and `demo.webm`, plus `demo.mp4` and `demo.gif` when `ffmpeg` is on `PATH`.
+It resets the one task it completes, so it can be rerun on the same database. Playwright is not a project dependency.
+
+---
+
 ## 📚 Project Structure
 
 ```
@@ -184,6 +218,15 @@ npx prisma generate           # Generate Prisma Client
 ./scripts/restore.sh   # Restore database
 ./scripts/monitor.sh   # View system stats
 ```
+
+---
+
+## 🚦 Status and limitations
+
+- Deployed at https://progress.bhushan.fun on Vercel with a Neon database; a self-hosted Docker and Nginx path is also kept.
+- Single-user by design: every task, habit, group, and label belongs to the signed-in Google account.
+- The remote MCP endpoint and its OAuth server are documented in [docs/mcp.md](./docs/mcp.md).
+- The demo scripts are local-only helpers; the application itself has no demo mode or auth bypass.
 
 ---
 
