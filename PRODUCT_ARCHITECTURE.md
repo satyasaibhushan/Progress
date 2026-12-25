@@ -786,7 +786,6 @@ Returns suggestion with:
 │   └── habit-progress-bar.tsx  # Habit-specific progress bar
 ├── analytics
 │   ├── overview-stats.tsx      # Dashboard overview statistics
-│   ├── progress-chart.tsx      # Time-series progress chart
 │   ├── group-breakdown.tsx     # Group progress breakdown
 │   └── label-stats.tsx         # Label statistics and filtering
 └── suggestions
@@ -801,8 +800,7 @@ Returns suggestion with:
 │   ├── habits.ts                 # Habit API client
 │   ├── groups.ts               # Group API client
 │   ├── labels.ts               # Label API client
-│   ├── suggestions.ts          # Suggestions API client
-│   └── analytics.ts            # Analytics API client
+│   └── suggestions.ts          # Suggestions API client
 ├── inheritance-helpers.ts      # Label/group inheritance logic
 ├── progress-calculator.ts      # Progress calculation engine
 └── suggestion-algorithm.ts     # Suggestion algorithm

@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma"
 import { reconcileUserLabelInheritance } from "@/lib/server/inheritance/labels"
-import { reconcileUserGroupInheritance } from "@/lib/server/inheritance/groups"
 
 type TaskEdge = {
   id: string
@@ -205,12 +204,4 @@ export async function propagateLabelsToTaskDescendants(
   userId: string
 ): Promise<void> {
   await reconcileUserLabelInheritance(userId)
-}
-
-export async function propagateGroupToTaskDescendants(
-  _taskId: string,
-  _groupId: string | null,
-  userId: string
-): Promise<void> {
-  await reconcileUserGroupInheritance(userId)
 }
