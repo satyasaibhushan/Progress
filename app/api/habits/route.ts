@@ -8,6 +8,7 @@ import { validateUniqueHabitTitle } from "@/lib/validations/uniqueness"
 import { HabitType } from "@prisma/client"
 import { getUserTimezone } from "@/lib/user-timezone"
 import { parseDateInputToUTCDate } from "@/lib/date-only"
+import { clampProgress } from "@/lib/item-metrics"
 import { serializeHabit } from "@/lib/utils"
 import { normalizeCursorPagination, getPaginatedWindow } from "@/lib/server/pagination/cursor"
 import { createHabitComparator } from "@/lib/server/ranking/habit-ranking"
@@ -44,11 +45,6 @@ export async function GET(request: Request) {
     const { userId } = await getAuthenticatedUser()
     const { searchParams } = new URL(request.url)
     const userTimeZone = await getUserTimezone(userId)
-
-    const clampProgress = (value: number): number => {
-      if (!Number.isFinite(value)) return 0
-      return Math.min(100, Math.max(0, value))
-    }
 
     const getHabitProgress = (habit: HabitWithOptionalLogs, currentCount: number): number => {
       if (!habit.targetCount) return 0

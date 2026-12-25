@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma"
 import {
   propagateDateBoundsToTaskDescendants,
-  propagateGroupToTaskDescendants,
   propagateLabelsToTaskDescendants,
 } from "@/lib/server/inheritance/propagation"
 
@@ -150,18 +149,6 @@ export async function propagateLabelsToChildren(
   userId: string
 ): Promise<void> {
   await propagateLabelsToTaskDescendants(taskId, labelIds, userId)
-}
-
-/**
- * Propagate group from a task to all its children (recursively)
- * This ensures all sub-tasks and linked habits have the parent's group
- */
-export async function propagateGroupToChildren(
-  taskId: string,
-  groupId: string | null,
-  userId: string
-): Promise<void> {
-  await propagateGroupToTaskDescendants(taskId, groupId, userId)
 }
 
 /**
