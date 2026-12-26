@@ -217,10 +217,14 @@ test("a task and a habit that share an id keep their own labels", () =>
 test("updates that change nothing leave updatedAt alone", () =>
   withAccount(async (api) => {
     const label = await create(api, "/api/labels", { name: "label" })
+    const group = await create(api, "/api/groups", { name: "group" })
+    const root = await create(api, "/api/tasks", { title: "root", groupId: group.id })
     const items = [
       ["/api/tasks", await create(api, "/api/tasks", { title: "task" })],
       ["/api/habits", await create(api, "/api/habits", { title: "daily", type: "DAILY", targetCount: 5, activeDays: [1, 3] })],
       ["/api/habits", await create(api, "/api/habits", { title: "weekly", type: "WEEKLY", targetCount: 5, countPerPeriod: 2 })],
+      ["/api/tasks", await create(api, "/api/tasks", { title: "grouped task", parentId: root.id })],
+      ["/api/habits", await create(api, "/api/habits", { title: "grouped habit", type: "DAILY", targetCount: 5, parentTaskId: root.id })],
     ] as const
     for (const [url, item] of items) {
       for (const body of [{}, { labelIds: [label.id] }, { labelIds: [] }]) {

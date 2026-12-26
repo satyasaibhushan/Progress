@@ -60,14 +60,18 @@ export function assertGroupMatchesParent(
   }
 }
 
-/** The parent's group wins; otherwise a request sets the direct group, and a move falls back to it. */
+/**
+ * The parent's group wins; otherwise a request sets the direct group, and a move
+ * falls back to it. A group already inherited is not written again, because that
+ * would advance updatedAt, which ranking uses.
+ */
 export function groupUpdate(
-  existing: { directGroupId: string | null },
+  existing: { groupId: string | null; directGroupId: string | null },
   parentGroupId: string | null,
   requestedGroupId: string | null | undefined,
   parentChanged: boolean
 ): { groupId?: string | null; directGroupId?: string | null } {
-  if (parentGroupId) return { groupId: parentGroupId }
+  if (parentGroupId) return parentGroupId === existing.groupId ? {} : { groupId: parentGroupId }
   if (requestedGroupId !== undefined) return { groupId: requestedGroupId, directGroupId: requestedGroupId }
   return parentChanged ? { groupId: existing.directGroupId } : {}
 }
