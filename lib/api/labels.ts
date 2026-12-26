@@ -28,11 +28,6 @@ export async function getLabels(): Promise<Label[]> {
   return handleResponse<Label[]>(response);
 }
 
-export async function getLabel(id: string): Promise<Label> {
-  const response = await fetch(`/api/labels/${id}`);
-  return handleResponse<Label>(response);
-}
-
 export async function createLabel(input: CreateLabelInput): Promise<Label> {
   const response = await fetch("/api/labels", {
     method: "POST",

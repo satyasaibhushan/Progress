@@ -3,28 +3,6 @@
  */
 import { parseISO } from "date-fns"
 
-/**
- * Parse a date string flexibly - accepts any text and tries to parse it as a date
- * Returns ISO datetime string if valid, null if invalid or empty
- */
-export function parseDateString(dateStr: string | null | undefined): string | null {
-  if (!dateStr || typeof dateStr !== 'string') return null
-  
-  const trimmed = dateStr.trim()
-  if (trimmed === '') return null
-  
-  // Try to parse the date
-  const date = new Date(trimmed)
-  
-  // Check if the date is valid
-  if (isNaN(date.getTime())) {
-    return null
-  }
-  
-  // Return ISO string
-  return date.toISOString()
-}
-
 function toComparableDate(value: Date | string): Date {
   if (typeof value === "string") {
     return parseISO(value)
@@ -77,55 +55,4 @@ export function calculateIdealProgress(
   if (totalDuration <= 0) return 100
 
   return Math.min(100, Math.max(0, (elapsed / totalDuration) * 100))
-}
-
-/**
- * Calculate urgency score based on actual vs ideal progress
- * Returns a value between 0-100, where higher means more urgent
- * - 0: Ahead of schedule
- * - 50: On track
- * - 100: Severely behind schedule
- */
-export function calculateUrgency(
-  actualProgress: number,
-  idealProgress: number | null
-): number {
-  if (idealProgress === null) return 0
-
-  // If ideal progress is 0 (haven't started yet), urgency is low
-  if (idealProgress === 0) return 0
-
-  // Calculate how far behind we are
-  const difference = idealProgress - actualProgress
-
-  // If we're ahead or on track, urgency is low
-  if (difference <= 0) return 0
-
-  // Scale urgency: being 50% behind at 50% ideal = 100 urgency
-  // Formula: urgency = (difference / idealProgress) * 100, capped at 100
-  const urgency = Math.min(100, (difference / idealProgress) * 100)
-
-  return urgency
-}
-
-/**
- * Get urgency label based on urgency score
- */
-export function getUrgencyLabel(urgency: number): string {
-  if (urgency === 0) return 'On Track'
-  if (urgency < 25) return 'Slightly Behind'
-  if (urgency < 50) return 'Behind Schedule'
-  if (urgency < 75) return 'Very Behind'
-  return 'Critical'
-}
-
-/**
- * Get urgency color class based on urgency score
- */
-export function getUrgencyColor(urgency: number): string {
-  if (urgency === 0) return 'text-green-600'
-  if (urgency < 25) return 'text-yellow-600'
-  if (urgency < 50) return 'text-orange-600'
-  if (urgency < 75) return 'text-red-600'
-  return 'text-red-700'
 }
