@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -14,38 +14,23 @@ import {
   YAxis,
 } from "recharts";
 import { BarChart3, Calendar, Flame, Target } from "lucide-react";
-import { getGroups } from "@/lib/api/groups";
-import { getHabits } from "@/lib/api/habits";
-import { getLabels } from "@/lib/api/labels";
-import { getTasks } from "@/lib/api/tasks";
-import type { Group, Habit, Label, Task } from "@/types";
+import { getOverview, type Overview } from "@/lib/api/overview";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { UnifiedProgressBar } from "@/components/shared/unified-progress-bar";
 import { parseISO } from "date-fns";
-import { getAllLeafTasks, getHabitProgress } from "@/lib/item-metrics";
 
 export default function AnalyticsPage() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [habits, setHabits] = useState<Habit[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [labels, setLabels] = useState<Label[]>([]);
+  const [{ leafTasks, habits, groups, labels }, setOverview] = useState<Overview>({
+    leafTasks: [], habits: [], groups: [], labels: [],
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadData() {
       try {
-        const [tasksData, habitsData, groupsData, labelsData] = await Promise.all([
-          getTasks({ includeChildren: true }),
-          getHabits(),
-          getGroups(),
-          getLabels(),
-        ]);
-        setTasks(tasksData);
-        setHabits(habitsData);
-        setGroups(groupsData);
-        setLabels(labelsData);
+        setOverview(await getOverview());
       } catch (error) {
         console.error("Error loading analytics data:", error);
       } finally {
@@ -55,7 +40,6 @@ export default function AnalyticsPage() {
     void loadData();
   }, []);
 
-  const leafTasks = useMemo(() => getAllLeafTasks(tasks), [tasks]);
   const totalTasks = leafTasks.length;
   const completedTasks = leafTasks.filter((task) => task.progress >= 100).length;
   const averageProgress = totalTasks > 0
@@ -148,7 +132,7 @@ export default function AnalyticsPage() {
           <CardContent className="space-y-3 max-h-[300px] overflow-y-auto">
             {habits.length === 0 && <p className="text-sm text-muted-foreground">No habits yet.</p>}
             {habits.map((habit) => {
-              const progress = getHabitProgress(habit);
+              const { progress } = habit;
               return (
                 <div key={habit.id}>
                   <div className="flex items-center justify-between mb-2 gap-2">

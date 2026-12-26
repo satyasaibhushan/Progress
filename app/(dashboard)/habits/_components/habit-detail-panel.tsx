@@ -85,21 +85,15 @@ export function HabitsPageContent() {
   useEffect(() => {
     async function loadData() {
       try {
-        // Fetch static page metadata first. Habit list pages load per-tab.
-        const [groupsData, labelsData] = await Promise.all([
+        const highlightId = initialHighlightIdRef.current;
+        const [groupsData, labelsData, activePageItems] = await Promise.all([
           getGroups(),
           getLabels(),
+          highlightId ? null : loadHabitPage("active", { reset: true }),
         ]);
         setGroups(groupsData);
         setLabels(labelsData);
-        const highlightId = initialHighlightIdRef.current;
-        if (!highlightId) {
-          setActiveTab("active");
-        }
-        const activePageItems = await loadHabitPage("active", { reset: true });
-        if (!highlightId) {
-          setSelectedHabit(activePageItems && activePageItems.length > 0 ? activePageItems[0] : null);
-        }
+        if (!highlightId) setSelectedHabit(activePageItems?.[0] ?? null);
       } catch (error) {
         console.error("Error loading habits:", error);
       } finally {
@@ -151,11 +145,12 @@ export function HabitsPageContent() {
   }, [dayKey, loading, selectedHabitId, refreshInitializedHabitPages, applyHabitPatchToLoadedPages]);
 
   useEffect(() => {
+    if (loading) return;
     const page = habitPages[activeTab];
     if (!page.initialized && !page.loadingMore) {
       loadHabitPage(activeTab, { reset: true });
     }
-  }, [activeTab, habitPages, loadHabitPage]);
+  }, [loading, activeTab, habitPages, loadHabitPage]);
 
   useEffect(() => {
     async function loadTasksForForm() {

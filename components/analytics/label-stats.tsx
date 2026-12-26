@@ -4,12 +4,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Label } from "@/types";
 
-interface LabelStatsProps {
-  labels: Label[];
-  selectedLabel: Label;
-  onLabelChange?: (label: Label) => void;
+type Label = { id: string; name: string; color: string | null };
+
+interface LabelStatsProps<T extends Label> {
+  labels: T[];
+  selectedLabel: T;
+  onLabelChange?: (label: T) => void;
   stats: {
     totalItems: number;
     tasksCount: number;
@@ -20,12 +21,12 @@ interface LabelStatsProps {
   };
 }
 
-export function LabelStats({
+export function LabelStats<T extends Label>({
   labels,
   selectedLabel,
   onLabelChange,
   stats,
-}: LabelStatsProps) {
+}: LabelStatsProps<T>) {
   return (
     <Card>
       <CardHeader>
@@ -60,7 +61,7 @@ export function LabelStats({
               variant="secondary"
               style={{
                 backgroundColor: `${selectedLabel.color}20`,
-                color: selectedLabel.color,
+                color: selectedLabel.color ?? undefined,
               }}
             >
               {selectedLabel.name}

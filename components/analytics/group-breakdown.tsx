@@ -2,17 +2,13 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { Group } from "@/types";
+import type { Overview } from "@/lib/api/overview";
 import { useRouter } from "next/navigation";
 import { LazyList } from "@/components/shared/lazy-list";
 import { ScrollHint } from "@/components/shared/scroll-hint";
 
 interface GroupBreakdownProps {
-  groups: Array<{
-    group: Group;
-    avgProgress: number;
-    taskCount: number;
-  }>;
+  groups: Overview["groups"];
   limit?: number;
 }
 
@@ -37,7 +33,7 @@ export function GroupBreakdown({ groups, limit }: GroupBreakdownProps) {
             className="space-y-4"
             render={(visibleGroups) => (
               <>
-                {visibleGroups.map(({ group, avgProgress, taskCount }) => (
+                {visibleGroups.map((group) => (
                   <div 
                     key={group.id} 
                     className="space-y-2 cursor-pointer hover:bg-muted/50 p-2 rounded transition-colors"
@@ -63,13 +59,13 @@ export function GroupBreakdown({ groups, limit }: GroupBreakdownProps) {
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-muted-foreground">
-                          {taskCount} tasks
+                          {group.taskCount} tasks
                         </span>
-                        <span className="text-sm font-medium">{avgProgress}%</span>
+                        <span className="text-sm font-medium">{group.progress}%</span>
                       </div>
                     </div>
                     <Progress
-                      value={avgProgress}
+                      value={group.progress}
                       className="h-2"
                       style={
                         group.color

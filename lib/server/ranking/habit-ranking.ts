@@ -1,6 +1,12 @@
 import { calculateIdealProgress, isPending } from "@/lib/date-helpers"
 import { clampProgress } from "@/lib/item-metrics"
 
+/** The list rounds progress to whole percents; single-habit responses keep two decimals. */
+export function wholePercent(currentCount: number, targetCount: number): number {
+  if (!targetCount) return 0
+  return clampProgress(Math.round((currentCount / targetCount) * 100))
+}
+
 export type HabitRankingCandidate = {
   id: string
   importance: number

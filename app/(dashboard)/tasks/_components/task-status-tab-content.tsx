@@ -81,15 +81,14 @@ export function TasksPageContent() {
   useEffect(() => {
     async function loadInitialData() {
       try {
-        if (!initialHighlightTaskIdRef.current && !initialHighlightedHabitIdRef.current) {
-          setActiveTab("active");
-        }
-        const [groupsData, labelsData] = await Promise.all([getGroups(), getLabels()]);
+        const highlighted = initialHighlightTaskIdRef.current || initialHighlightedHabitIdRef.current;
+        const [groupsData, labelsData] = await Promise.all([
+          getGroups(),
+          getLabels(),
+          highlighted ? null : loadTaskPage("active", { reset: true }),
+        ]);
         setGroups(groupsData);
         setLabels(labelsData);
-        if (!initialHighlightTaskIdRef.current && !initialHighlightedHabitIdRef.current) {
-          await loadTaskPage("active", { reset: true });
-        }
       } catch (error) {
         console.error("Error loading tasks page data:", error);
       } finally {
@@ -108,6 +107,7 @@ export function TasksPageContent() {
   }, [dayKey, loading, refreshInitializedTaskPages]);
 
   useEffect(() => {
+    if (loading) return;
     const hasAnyInitializedPage = TASK_STATUSES.some((status) => taskPages[status].initialized);
     if ((highlightTaskId || highlightedHabitId) && !hasAnyInitializedPage) {
       return;
@@ -117,7 +117,7 @@ export function TasksPageContent() {
     if (!page.initialized && !page.loadingMore) {
       loadTaskPage(activeTab, { reset: true });
     }
-  }, [activeTab, taskPages, loadTaskPage, highlightTaskId, highlightedHabitId]);
+  }, [loading, activeTab, taskPages, loadTaskPage, highlightTaskId, highlightedHabitId]);
 
   useEffect(() => {
     const shouldLoadTaskOptions = creatingTask || !!creatingTaskWithParent || !!creatingHabitWithParent || !!editingTask;
