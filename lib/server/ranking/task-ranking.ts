@@ -1,4 +1,5 @@
 import { calculateIdealProgress, isPending } from "@/lib/date-helpers"
+import { clampProgress } from "@/lib/item-metrics"
 
 export type TaskRankingCandidate = {
   id: string
@@ -26,11 +27,6 @@ type TaskMeta = {
   startTime: number
   deadlineTime: number
   updatedTime: number
-}
-
-function clampProgress(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.min(100, Math.max(0, value))
 }
 
 function getDateValue(value: Date | string | null | undefined, fallback: number): number {

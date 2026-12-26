@@ -254,27 +254,3 @@ export async function updateHabitLogCount(habitId: string, logId: string, count:
     weeklyDistinctDays: data.weeklyDistinctDays,
   };
 }
-
-export async function addHabitLabel(habitId: string, labelId: string): Promise<void> {
-  const response = await fetch(`/api/habits/${habitId}/labels`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ labelId }),
-  });
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: "Unknown error" }));
-    throw new Error(error.error || `HTTP error! status: ${response.status}`);
-  }
-}
-
-export async function removeHabitLabel(habitId: string, labelId: string): Promise<void> {
-  const response = await fetch(`/api/habits/${habitId}/labels`, {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ labelId }),
-  });
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: "Unknown error" }));
-    throw new Error(error.error || `HTTP error! status: ${response.status}`);
-  }
-}
