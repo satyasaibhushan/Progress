@@ -121,6 +121,12 @@ function activeDaysFor(type: HabitType, activeDays: number[] | null | undefined)
   return days.length > 0 ? days : ALL_DAYS
 }
 
+/** Compares stored days with normalized ones, ignoring order and repeats. */
+function sameDays(stored: number[], days: number[]): boolean {
+  const normalized = normalizeActiveDays(stored)
+  return normalized.length === days.length && normalized.every((day, index) => day === days[index])
+}
+
 function assertOrdered(startDate: Date | null, endDate: Date | null): void {
   if (startDate && endDate && startDate > endDate) {
     throw invalid("Habit start date must be on or before its end date")
@@ -218,14 +224,28 @@ export async function updateHabit(userId: string, id: string, body: RequestBody)
       if (inheritedGroupId) throw groupIsInherited(HABIT_NOUN, inheritedGroupId, true)
     }
 
-    const type = fields.type ?? existing.type
-    const data: Prisma.HabitUncheckedUpdateInput = {
-      ...fields,
+    const { title, description, type, importance } = fields
+    const next = {
       targetCount,
-      countPerPeriod: type === "DAILY" ? 1 : fields.countPerPeriod ?? existing.countPerPeriod,
-      activeDays: activeDaysFor(type, activeDays ?? existing.activeDays),
-      startDate,
-      endDate,
+      countPerPeriod: (type ?? existing.type) === "DAILY" ? 1 : fields.countPerPeriod ?? existing.countPerPeriod,
+      maxCountPerDay: fields.maxCountPerDay ?? existing.maxCountPerDay,
+      activeDays: activeDaysFor(type ?? existing.type, activeDays ?? existing.activeDays),
+    }
+    // Ranking uses updatedAt, so a value that stays the same must not be written.
+    const data: Prisma.HabitUncheckedUpdateInput = {
+      title,
+      description,
+      type,
+      importance,
+      parentTaskId: fields.parentTaskId,
+      ...(next.targetCount !== existing.targetCount && { targetCount: next.targetCount }),
+      ...(next.countPerPeriod !== existing.countPerPeriod && { countPerPeriod: next.countPerPeriod }),
+      ...(next.maxCountPerDay !== existing.maxCountPerDay && { maxCountPerDay: next.maxCountPerDay }),
+      ...((activeDays !== undefined || type !== undefined || !sameDays(existing.activeDays, next.activeDays)) && {
+        activeDays: next.activeDays,
+      }),
+      ...(startInput !== undefined && { startDate }),
+      ...(endInput !== undefined && { endDate }),
       ...groupUpdate(existing, parentGroupId, requestedGroupId, parentChanged),
     }
     const { row, saved } = trackHabit(await tx.habit.update({ where: { id }, data }))

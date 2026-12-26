@@ -213,3 +213,26 @@ test("a task and a habit that share an id keep their own labels", () =>
     assert.deepEqual(names((await api.get(`/api/habits/${id}`)).body.data), ["added", "habit", "task"])
     await assertFullAccountPassAgrees(userId, "after sharing an id")
   }))
+
+test("updates that change nothing leave updatedAt alone", () =>
+  withAccount(async (api) => {
+    const label = await create(api, "/api/labels", { name: "label" })
+    const items = [
+      ["/api/tasks", await create(api, "/api/tasks", { title: "task" })],
+      ["/api/habits", await create(api, "/api/habits", { title: "daily", type: "DAILY", targetCount: 5, activeDays: [1, 3] })],
+      ["/api/habits", await create(api, "/api/habits", { title: "weekly", type: "WEEKLY", targetCount: 5, countPerPeriod: 2 })],
+    ] as const
+    for (const [url, item] of items) {
+      for (const body of [{}, { labelIds: [label.id] }, { labelIds: [] }]) {
+        const { status, body: { data } } = await api.put(`${url}/${item.id}`, body)
+        assert.equal(status, 200)
+        assert.equal(data.updatedAt, item.updatedAt, `${item.title} ${JSON.stringify(body)}`)
+      }
+      const { body: { data } } = await api.put(`${url}/${item.id}`, { importance: 99 })
+      assert.notEqual(data.updatedAt, item.updatedAt)
+    }
+    const [, habit] = items[1]
+    const before = (await api.get(`/api/habits/${habit.id}`)).body.data
+    const same = { targetCount: 5, maxCountPerDay: 1, countPerPeriod: 9 }
+    assert.equal((await api.put(`/api/habits/${habit.id}`, same)).body.data.updatedAt, before.updatedAt)
+  }))
