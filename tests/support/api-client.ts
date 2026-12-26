@@ -45,6 +45,7 @@ type Handler = (request: Request, context: { params: Promise<{ id: string }> }) 
 type RouteModule = Partial<Record<string, Handler>>
 
 const ROUTES: Array<[RegExp, () => Promise<unknown>]> = [
+  [/^\/api\/overview$/, () => import("@/app/api/overview/route")],
   [/^\/api\/tasks$/, () => import("@/app/api/tasks/route")],
   [/^\/api\/tasks\/([^/]+)$/, () => import("@/app/api/tasks/[id]/route")],
   [/^\/api\/tasks\/([^/]+)\/labels$/, () => import("@/app/api/tasks/[id]/labels/route")],

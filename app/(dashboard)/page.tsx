@@ -2,11 +2,7 @@
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { getTasks } from "@/lib/api/tasks";
-import { getHabits } from "@/lib/api/habits";
-import { getGroups } from "@/lib/api/groups";
-import { getLabels } from "@/lib/api/labels";
-import { Task, Habit, Group, Label } from "@/types";
+import { getOverview, type Overview } from "@/lib/api/overview";
 import { OverviewStats } from "@/components/analytics/overview-stats";
 import { GroupBreakdown } from "@/components/analytics/group-breakdown";
 import { LabelStats } from "@/components/analytics/label-stats";
@@ -19,20 +15,15 @@ import { parseISO } from "date-fns";
 import { useHeaderAction } from "./layout";
 import { isPending } from "@/lib/date-helpers";
 import { useDayRollover } from "@/lib/use-day-rollover";
-import { getAllLeafTasks, getHabitProgress } from "@/lib/item-metrics";
-
-function flattenTasks(tasks: Task[]): Task[] {
-  return tasks.flatMap((task) => [task, ...flattenTasks(task.children || [])]);
-}
 
 export default function DashboardPage() {
   const router = useRouter();
   const { setHeaderRightAction } = useHeaderAction();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [habits, setHabits] = useState<Habit[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [labels, setLabels] = useState<Label[]>([]);
-  const [selectedLabel, setSelectedLabel] = useState<Label | null>(null);
+  const [{ leafTasks: allLeafTasks, habits, groups, labels }, setOverview] = useState<Overview>({
+    leafTasks: [], habits: [], groups: [], labels: [],
+  });
+  const [selectedLabelId, setSelectedLabelId] = useState<string | null>(null);
+  const selectedLabel = labels.find((label) => label.id === selectedLabelId) ?? labels[0];
   const [loading, setLoading] = useState(true);
   const DASHBOARD_HABITS_PAGE_SIZE = 6;
   const dayKey = useDayRollover();
@@ -43,16 +34,9 @@ export default function DashboardPage() {
       setLoading(true);
     }
     try {
-      const [tasksData, habitsData, groupsData, labelsData] = await Promise.all([
-        getTasks({ includeChildren: true }),
-        getHabits({ includeLogs: true }),
-        getGroups(),
-        getLabels(),
-      ]);
-      setTasks(tasksData);
-      setHabits(habitsData);
-      setGroups(groupsData);
-      setLabels(labelsData);
+      const data = await getOverview();
+      setOverview(data);
+      setSelectedLabelId((current) => current ?? data.labels[0]?.id ?? null);
     } catch (error) {
       console.error("Error loading dashboard data:", error);
     } finally {
@@ -75,9 +59,6 @@ export default function DashboardPage() {
     previousDayKeyRef.current = dayKey;
     void loadDashboardData(false);
   }, [dayKey, loadDashboardData]);
-
-  const allLeafTasks = useMemo(() => getAllLeafTasks(tasks), [tasks]);
-  const allTasks = useMemo(() => flattenTasks(tasks), [tasks]);
 
   // Calculate stats
   const totalTasks = allLeafTasks.length;
@@ -109,45 +90,13 @@ export default function DashboardPage() {
   }).length;
 
   // Habits stats
-  const activeHabitItems = habits.filter((habit) => (
-    !isPending(habit.startDate) && getHabitProgress(habit) < 100
+  const activeHabitsOverview = habits.filter((habit) => (
+    !isPending(habit.startDate) && habit.progress < 100
   ));
-  const activeHabits = activeHabitItems.length;
-  const habitsOnTrack = activeHabitItems.filter((habit) => habit.currentPeriodComplete).length;
+  const activeHabits = activeHabitsOverview.length;
+  const habitsOnTrack = activeHabitsOverview.filter((habit) => habit.currentPeriodComplete).length;
   const habitCompletionRate =
     activeHabits > 0 ? Math.round((habitsOnTrack / activeHabits) * 100) : 0;
-
-  useEffect(() => {
-    if (!selectedLabel && labels.length > 0) {
-      setSelectedLabel(labels[0]);
-    }
-  }, [selectedLabel, labels]);
-
-  // Group progress
-  const groupProgress = useMemo(() => {
-    return groups.map((group) => {
-      const groupTasks = allLeafTasks.filter((t) => t.groupId === group.id);
-      const avg = groupTasks.length > 0
-        ? Math.round(
-            groupTasks.reduce((acc, t) => acc + t.progress, 0) / groupTasks.length
-          )
-        : 0;
-      return {
-        group,
-        avgProgress: typeof group.progress === "number" ? group.progress : avg,
-        taskCount: group.taskCount ?? groupTasks.length,
-      };
-    });
-  }, [groups, allLeafTasks]);
-
-  const activeHabitsOverview = useMemo(() => {
-    return habits
-      .map((habit) => ({
-        habit,
-        progress: getHabitProgress(habit),
-      }))
-      .filter(({ habit, progress }) => !isPending(habit.startDate) && progress < 100);
-  }, [habits]);
 
   // Label statistics
   const labelStats = useMemo(() => {
@@ -162,42 +111,13 @@ export default function DashboardPage() {
       };
     }
 
-    // Filter tasks with label (including inherited labels)
-    const tasksWithLabel = allLeafTasks.filter((t) => {
-      // Check if task has label directly
-      if (t.labels?.some((l) => l.id === selectedLabel.id)) return true;
-      // Check if any ancestor has the label (inheritance)
-      let currentTask = t;
-      while (currentTask.parentId) {
-        const parentTask = allTasks.find((task) => task.id === currentTask.parentId);
-        if (!parentTask) break;
-        if (parentTask.labels?.some((l) => l.id === selectedLabel.id)) return true;
-        currentTask = parentTask;
-      }
-      return false;
-    });
-    
-    // Filter habits with label (including inherited from parent tasks)
-    const habitsWithLabel = habits.filter((h) => {
-      // Check if habit has label directly
-      if (h.labels?.some((l) => l.id === selectedLabel.id)) return true;
-      // Check if parent task (or ancestor) has the label
-      if (h.parentTaskId) {
-        let currentTask: Task | undefined = allTasks.find((t) => t.id === h.parentTaskId);
-        while (currentTask) {
-          if (currentTask.labels?.some((l) => l.id === selectedLabel.id)) return true;
-          if (!currentTask.parentId) break;
-          const parentId = currentTask.parentId;
-          currentTask = parentId ? allTasks.find((t) => t.id === parentId) : undefined;
-        }
-      }
-      return false;
-    });
+    const tasksWithLabel = allLeafTasks.filter((task) => task.labelIds.includes(selectedLabel.id));
+    const habitsWithLabel = habits.filter((habit) => habit.labelIds.includes(selectedLabel.id));
 
     const totalItems = tasksWithLabel.length + habitsWithLabel.length;
     const completedItems =
       tasksWithLabel.filter((t) => t.progress >= 100).length +
-      habitsWithLabel.filter((habit) => getHabitProgress(habit) >= 100).length;
+      habitsWithLabel.filter((habit) => habit.progress >= 100).length;
     const avgTaskProgress =
       tasksWithLabel.length > 0
         ? Math.round(
@@ -208,7 +128,7 @@ export default function DashboardPage() {
     const avgHabitProgress =
       habitsWithLabel.length > 0
         ? Math.round(
-            habitsWithLabel.reduce((acc, habit) => acc + getHabitProgress(habit), 0) /
+            habitsWithLabel.reduce((acc, habit) => acc + habit.progress, 0) /
               habitsWithLabel.length
           )
         : 0;
@@ -221,7 +141,7 @@ export default function DashboardPage() {
       avgTaskProgress,
       avgHabitProgress,
     };
-  }, [selectedLabel, allLeafTasks, habits, allTasks]);
+  }, [selectedLabel, allLeafTasks, habits]);
 
   if (loading) {
     return (
@@ -248,12 +168,12 @@ export default function DashboardPage() {
 
       {/* Two Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <GroupBreakdown groups={groupProgress} limit={5} />
+        <GroupBreakdown groups={groups} limit={5} />
         {selectedLabel && (
           <LabelStats
             labels={labels}
             selectedLabel={selectedLabel}
-            onLabelChange={setSelectedLabel}
+            onLabelChange={(label) => setSelectedLabelId(label.id)}
             stats={labelStats}
           />
         )}
@@ -277,7 +197,8 @@ export default function DashboardPage() {
               sentinelClassName="col-span-full"
               render={(visibleHabits) => (
                 <>
-                  {visibleHabits.map(({ habit, progress }) => {
+                  {visibleHabits.map((habit) => {
+                    const { progress } = habit;
                     const group = groups.find((g) => g.id === habit.groupId);
 
                     return (

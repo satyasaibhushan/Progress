@@ -1,7 +1,6 @@
 import { HabitType, type Prisma } from "@prisma/client"
 import { parseDateInputToUTCDate } from "@/lib/date-only"
 import { calculateHabitPeriodMetrics } from "@/lib/habit-period-metrics"
-import { clampProgress } from "@/lib/item-metrics"
 import { calculateHabitProgress, sumHabitLogCounts } from "@/lib/progress-model"
 import { prisma } from "@/lib/prisma"
 import { mutateAccount } from "@/lib/server/domain/account-transaction"
@@ -33,19 +32,13 @@ import {
   loadLogsByHabitIds,
   mapLogsByHabitId,
 } from "@/lib/server/habits/log-metrics"
-import { createHabitComparator } from "@/lib/server/ranking/habit-ranking"
+import { createHabitComparator, wholePercent } from "@/lib/server/ranking/habit-ranking"
 import { getUserTimezone } from "@/lib/user-timezone"
 import { serializeHabit } from "@/lib/utils"
 import { createHabitSchema, updateHabitSchema } from "@/lib/validations/habit"
 import { validateUniqueHabitTitle } from "@/lib/validations/uniqueness"
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
-
-/** The list rounds progress to whole percents; single-habit responses keep two decimals. */
-function wholePercent(currentCount: number, targetCount: number): number {
-  if (!targetCount) return 0
-  return clampProgress(Math.round((currentCount / targetCount) * 100))
-}
 
 export async function listHabits(userId: string, searchParams: URLSearchParams) {
   const groupId = searchParams.get("groupId")
