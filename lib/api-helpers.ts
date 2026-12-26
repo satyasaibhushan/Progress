@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { ValidationError, UnauthorizedError } from "@/lib/errors";
+import { DomainError } from "@/lib/server/domain/domain-error";
 import { ZodError } from "zod";
 
 /**
@@ -24,6 +25,11 @@ export async function getAuthenticatedUser() {
  * Handle API errors consistently
  */
 export function handleApiError(error: unknown) {
+	// An expected refusal, not a fault worth logging
+	if (error instanceof DomainError) {
+		return NextResponse.json({ error: error.message, ...error.details }, { status: error.status });
+	}
+
 	console.error("[API_ERROR]", error);
 
 	// Handle UnauthorizedError
