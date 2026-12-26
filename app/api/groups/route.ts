@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { createGroupSchema } from "@/lib/validations/group"
 import { getAuthenticatedUser, handleApiError } from "@/lib/api-helpers"
+import { mutateAccount } from "@/lib/server/domain/account-transaction"
 import { validateUniqueGroupName } from "@/lib/validations/uniqueness"
 import { buildTaskGraph, hasGroupInTaskAncestry } from "@/lib/server/labels-groups/membership"
 import { deriveProgressModel } from "@/lib/progress-model"
@@ -224,22 +225,12 @@ export async function POST(request: Request) {
     const body = await request.json()
     const validatedData = createGroupSchema.parse(body)
 
-    // Validate unique name
-    await validateUniqueGroupName(userId, validatedData.name)
-
-    const group = await prisma.group.create({
-      data: {
-        ...validatedData,
-        userId,
-      },
-      include: {
-        _count: {
-          select: {
-            tasks: true,
-            habits: true,
-          },
-        },
-      },
+    const group = await mutateAccount(userId, async (tx) => {
+      await validateUniqueGroupName(userId, validatedData.name, undefined, tx)
+      return tx.group.create({
+        data: { ...validatedData, userId },
+        include: { _count: { select: { tasks: true, habits: true } } },
+      })
     })
 
     return NextResponse.json({ data: group }, { status: 201 })

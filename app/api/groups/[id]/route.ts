@@ -5,8 +5,10 @@ import { prisma } from "@/lib/prisma"
 import { updateGroupSchema } from "@/lib/validations/group"
 import { getAuthenticatedUser, handleApiError } from "@/lib/api-helpers"
 import { mutateAccount } from "@/lib/server/domain/account-transaction"
+import { notFound } from "@/lib/server/domain/domain-error"
 import { reconcileScope } from "@/lib/server/domain/hierarchy-reconcile"
 import { loadScope } from "@/lib/server/domain/hierarchy-scope"
+import { readBody } from "@/lib/server/domain/http"
 import { validateUniqueGroupName } from "@/lib/validations/uniqueness"
 
 // GET /api/groups/[id] - Get a specific group
@@ -51,40 +53,19 @@ export async function PUT(
   try {
     const { userId } = await getAuthenticatedUser()
     const { id } = await params
+    const body = await readBody(request)
 
-    // Check if group exists and belongs to user
-    const existingGroup = await prisma.group.findFirst({
-      where: {
-        id,
-        userId,
-      },
-    })
+    const group = await mutateAccount(userId, async (tx) => {
+      const existing = await tx.group.findFirst({ where: { id, userId }, select: { id: true } })
+      if (!existing) throw notFound("Group not found")
 
-    if (!existingGroup) {
-      return NextResponse.json({ error: "Group not found" }, { status: 404 })
-    }
-
-    const body = await request.json()
-    const validatedData = updateGroupSchema.parse(body)
-
-    // Validate unique name (if name is being updated)
-    if (validatedData.name) {
-      await validateUniqueGroupName(userId, validatedData.name, id)
-    }
-
-    const group = await prisma.group.update({
-      where: {
-        id,
-      },
-      data: validatedData,
-      include: {
-        _count: {
-          select: {
-            tasks: true,
-            habits: true,
-          },
-        },
-      },
+      const validatedData = updateGroupSchema.parse(body())
+      if (validatedData.name) await validateUniqueGroupName(userId, validatedData.name, id, tx)
+      return tx.group.update({
+        where: { id },
+        data: validatedData,
+        include: { _count: { select: { tasks: true, habits: true } } },
+      })
     })
 
     return NextResponse.json({ data: group })
@@ -102,19 +83,10 @@ export async function DELETE(
     const { userId } = await getAuthenticatedUser()
     const { id } = await params
 
-    // Check if group exists and belongs to user
-    const existingGroup = await prisma.group.findFirst({
-      where: {
-        id,
-        userId,
-      },
-    })
-
-    if (!existingGroup) {
-      return NextResponse.json({ error: "Group not found" }, { status: 404 })
-    }
-
     await mutateAccount(userId, async (tx) => {
+      const existing = await tx.group.findFirst({ where: { id, userId }, select: { id: true } })
+      if (!existing) throw notFound("Group not found")
+
       await tx.group.delete({ where: { id }, select: { id: true } })
       // Items below the deleted group fall back to their own direct group.
       await reconcileScope(tx, await loadScope(tx, userId, "account"), { aspects: ["groups"] })

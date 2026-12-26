@@ -4,6 +4,9 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { updateLabelSchema } from "@/lib/validations/label"
 import { getAuthenticatedUser, handleApiError } from "@/lib/api-helpers"
+import { mutateAccount } from "@/lib/server/domain/account-transaction"
+import { invalid, notFound } from "@/lib/server/domain/domain-error"
+import { readBody } from "@/lib/server/domain/http"
 import { serializeTask } from "@/lib/utils"
 
 // GET /api/labels/[id] - Get a specific label with its associated items
@@ -87,55 +90,25 @@ export async function PUT(
   try {
     const { id } = await params
     const { userId } = await getAuthenticatedUser()
+    const body = await readBody(request)
 
-    // Check if label exists and belongs to user
-    const existingLabel = await prisma.label.findFirst({
-      where: {
-        id: id,
-        userId,
-      },
-    })
+    const label = await mutateAccount(userId, async (tx) => {
+      const existing = await tx.label.findFirst({ where: { id, userId }, select: { name: true } })
+      if (!existing) throw notFound("Label not found")
 
-    if (!existingLabel) {
-      return NextResponse.json({ error: "Label not found" }, { status: 404 })
-    }
-
-    const body = await request.json()
-    const validatedData = updateLabelSchema.parse(body)
-
-    // If name is being updated, check for duplicates
-    if (validatedData.name && validatedData.name !== existingLabel.name) {
-      const duplicate = await prisma.label.findFirst({
-        where: {
-          userId,
-          name: { equals: validatedData.name, mode: "insensitive" },
-          id: {
-            not: id,
-          },
-        },
-      })
-
-      if (duplicate) {
-        return NextResponse.json(
-          { error: "Label with this name already exists" },
-          { status: 400 }
-        )
+      const validatedData = updateLabelSchema.parse(body())
+      if (validatedData.name && validatedData.name !== existing.name) {
+        const duplicate = await tx.label.findFirst({
+          where: { userId, name: { equals: validatedData.name, mode: "insensitive" }, id: { not: id } },
+          select: { id: true },
+        })
+        if (duplicate) throw invalid("Label with this name already exists")
       }
-    }
-
-    const label = await prisma.label.update({
-      where: {
-        id: id,
-      },
-      data: validatedData,
-      include: {
-        _count: {
-          select: {
-            taskLabels: true,
-            habitLabels: true,
-          },
-        },
-      },
+      return tx.label.update({
+        where: { id },
+        data: validatedData,
+        include: { _count: { select: { taskLabels: true, habitLabels: true } } },
+      })
     })
 
     return NextResponse.json({ data: label })
@@ -153,23 +126,11 @@ export async function DELETE(
     const { id } = await params
     const { userId } = await getAuthenticatedUser()
 
-    // Check if label exists and belongs to user
-    const existingLabel = await prisma.label.findFirst({
-      where: {
-        id: id,
-        userId,
-      },
-    })
-
-    if (!existingLabel) {
-      return NextResponse.json({ error: "Label not found" }, { status: 404 })
-    }
-
-    // Delete will cascade to TaskLabel and HabitLabel due to schema onDelete: Cascade
-    await prisma.label.delete({
-      where: {
-        id: id,
-      },
+    await mutateAccount(userId, async (tx) => {
+      const existing = await tx.label.findFirst({ where: { id, userId }, select: { id: true } })
+      if (!existing) throw notFound("Label not found")
+      // Its task and habit links go with it (onDelete: Cascade).
+      await tx.label.delete({ where: { id }, select: { id: true } })
     })
 
     return NextResponse.json({ message: "Label deleted successfully" })

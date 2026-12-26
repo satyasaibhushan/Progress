@@ -113,3 +113,46 @@ test("saving a tree writes only the columns it changed", async () => {
   const stored = await db.task.findUniqueOrThrow({ where: { id: leaf.id } })
   assert.deepEqual([stored.groupId, stored.progress, stored.startDate], [group.id, 60, today])
 })
+
+test("deleting a label waits for the mutation that is spreading it", async () => {
+  const api = await createTestAccount("label-delete")
+  const label = await create(api, "/api/labels", { name: "Label" })
+  const root = await create(api, "/api/tasks", { title: "Root", labelIds: [label.id] })
+  const child = await create(api, "/api/tasks", { title: "Child" })
+  const habit = await create(api, "/api/habits", { title: "Habit", type: "DAILY", targetCount: 5, parentTaskId: child.id })
+  // The move has loaded the label and waits to update the child before linking it.
+  const row = await holdTransaction((tx) => tx.$queryRaw`SELECT 1 FROM "tasks" WHERE "id" = ${child.id} FOR UPDATE`)
+  const move = api.put(`/api/tasks/${child.id}`, { parentId: root.id })
+  await row.waitForBlocked(1)
+  const removal = api.delete(`/api/labels/${label.id}`)
+  await Promise.race([removal, row.waitForBlocked(2)])
+  await row.commit()
+  await expectStatus(200, move)
+  await expectStatus(200, removal)
+  for (const url of [`/api/tasks/${child.id}`, `/api/habits/${habit.id}`]) {
+    assert.deepEqual((await expectStatus(200, api.get(url))).data.labels, [])
+  }
+})
+
+for (const [kind, name] of [["group", "Group"], ["label", "Label"]]) {
+  test(`deleting a ${kind} twice at once finds it only once`, async () => {
+    const api = await createTestAccount(`${kind}-double-delete`)
+    const { id } = await create(api, `/api/${kind}s`, { name: "Once" })
+    const account = await holdTransaction((tx) => tx.$queryRaw`SELECT 1 FROM "users" WHERE "id" = ${api.userId} FOR UPDATE`)
+    const removals = [api.delete(`/api/${kind}s/${id}`), api.delete(`/api/${kind}s/${id}`)]
+    await account.waitForBlocked(2)
+    await account.commit()
+    const responses = await Promise.all(removals)
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 404])
+    assert.equal(responses.find(({ status }) => status === 404)!.body.error, `${name} not found`)
+  })
+
+  test(`creating the same ${kind} twice at once succeeds only once`, async () => {
+    const api = await createTestAccount(`${kind}-double-create`)
+    const account = await holdTransaction((tx) => tx.$queryRaw`SELECT 1 FROM "users" WHERE "id" = ${api.userId} FOR UPDATE`)
+    const creations = [api.post(`/api/${kind}s`, { name: "Same" }), api.post(`/api/${kind}s`, { name: "same" })]
+    await account.waitForBlocked(2)
+    await account.commit()
+    assert.deepEqual((await Promise.all(creations)).map(({ status }) => status).sort(), [201, 400])
+  })
+}

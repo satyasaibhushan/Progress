@@ -3,13 +3,18 @@ import { ValidationError } from "@/lib/errors";
 import type { Prisma } from "@prisma/client";
 
 /** Pass the transaction client when the check guards a write in that transaction. */
-type Client = Pick<Prisma.TransactionClient, "habit" | "task">;
+type Client = Pick<Prisma.TransactionClient, "group" | "habit" | "task">;
 
 /**
  * Validates that a group name is unique for the user
  */
-export async function validateUniqueGroupName(userId: string, name: string, excludeId?: string) {
-	const existing = await prisma.group.findFirst({
+export async function validateUniqueGroupName(
+	userId: string,
+	name: string,
+	excludeId?: string,
+	client: Client = prisma
+) {
+	const existing = await client.group.findFirst({
 		where: {
 			userId,
 			name: { equals: name, mode: "insensitive" },
