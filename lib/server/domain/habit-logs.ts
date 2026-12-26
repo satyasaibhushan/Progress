@@ -72,7 +72,7 @@ export async function recordHabitLog(userId: string, id: string, body: RequestBo
     assertWithinDayLimit(habit, count)
     const { log, totals } = await setDayCount(tx, scope, habit, date, count, timeZone)
     return { created: !existing, response: { data: log, ...totals } }
-  })
+  }, { lockHabitId: id })
 }
 
 export async function listHabitLogs(userId: string, id: string, searchParams: URLSearchParams) {
@@ -104,7 +104,7 @@ export async function updateHabitLog(userId: string, id: string, body: RequestBo
     assertWithinDayLimit(habit, requested)
     const { log, totals } = await setDayCount(tx, scope, habit, date, requested, timeZone)
     return { message: "Log updated successfully", data: log, ...totals }
-  })
+  }, { lockHabitId: id })
 }
 
 export async function deleteHabitLog(userId: string, id: string, body: RequestBody) {
@@ -116,5 +116,5 @@ export async function deleteHabitLog(userId: string, id: string, body: RequestBo
     const { date } = findLog(habit, logId)
     const { totals } = await setDayCount(tx, scope, habit, date, 0, timeZone)
     return { message: "Log deleted successfully", ...totals }
-  })
+  }, { lockHabitId: id })
 }

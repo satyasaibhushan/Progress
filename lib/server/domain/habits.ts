@@ -257,7 +257,7 @@ export async function updateHabit(userId: string, id: string, body: RequestBody)
       progress: calculateHabitProgress(habit.logTotal, habit.row.targetCount),
       ...calculateHabitPeriodMetrics(habit.row, habit.logs, { timeZone }),
     })
-  })
+  }, { lockHabitId: id })
 }
 
 export async function deleteHabit(userId: string, id: string): Promise<void> {

@@ -107,19 +107,42 @@ function deriveSchedules(scope: HierarchyScope): void {
   }
 }
 
-const TASK_CACHE_COLUMNS = [
-  "groupId", "startDate", "deadline", "progress", "total_weight", "weighted_progress",
-] as const
-const HABIT_CACHE_COLUMNS = ["groupId", "startDate", "endDate", "currentCount"] as const
+/** Derived columns and their SQL types. */
+const TASK_CACHE_COLUMNS = {
+  groupId: "text",
+  startDate: "date",
+  deadline: "date",
+  progress: "float8",
+  total_weight: "bigint",
+  weighted_progress: "bigint",
+} as const
+const HABIT_CACHE_COLUMNS = { groupId: "text", startDate: "date", endDate: "date" } as const
 
-function differs<Row>(saved: Row, next: Row, columns: ReadonlyArray<keyof Row>): boolean {
-  return columns.some((column) => {
-    const [left, right] = [saved[column], next[column]]
-    return left instanceof Date && right instanceof Date
-      ? left.getTime() !== right.getTime()
-      : left !== right
-  })
+/** Column values that differ from the database, as JSON holds them. */
+function changedColumns<Row>(
+  saved: Row,
+  next: Row,
+  columns: Partial<Record<keyof Row, string>>
+): Record<string, unknown> {
+  const toJson = (value: unknown) => {
+    if (value instanceof Date) return toDateColumn(value)
+    return typeof value === "bigint" ? value.toString() : value
+  }
+  const changes: Record<string, unknown> = {}
+  for (const column of Object.keys(columns) as Array<keyof Row & string>) {
+    const value = toJson(next[column])
+    if (value !== toJson(saved[column])) changes[column] = value
+  }
+  return changes
 }
+
+/** Assigns the columns present in `next.changes` and keeps the row's current value for the rest. */
+const assignChanged = (columns: Record<string, string>) => Prisma.raw(
+  Object.entries(columns).map(([column, type]) =>
+    `"${column}" = CASE WHEN next.changes ? '${column}'
+      THEN (next.changes->>'${column}')::${type} ELSE item."${column}" END`
+  ).join(", ")
+)
 
 type ItemLabel = { itemId: string } & LabelLink
 
@@ -170,8 +193,9 @@ function labelStatements(
 
 /**
  * Writes every difference between the working copy and the database as one
- * statement, and nothing at all when they agree. Returns the day's log row when
- * `dayCount` leaves one behind.
+ * statement, and nothing at all when they agree. Unchanged columns are left as
+ * they are now, not as they were read. Returns the day's log row when
+ * `dayCount` leaves one behind; its habit must be locked, see `mutateAccount`.
  */
 async function saveScope(
   tx: Prisma.TransactionClient,
@@ -182,27 +206,15 @@ async function saveScope(
   const timestamp = Prisma.sql`${now.toISOString()}::text::timestamp`
   const statements: Prisma.Sql[] = []
 
-  const tasks = [...scope.tasks.values()].filter(({ saved, row }) => differs(saved, row, TASK_CACHE_COLUMNS))
+  const tasks = [...scope.tasks.values()]
+    .map((task) => ({ item: task, changes: changedColumns(task.saved, task.row, TASK_CACHE_COLUMNS) }))
+    .filter(({ changes }) => Object.keys(changes).length > 0)
   if (tasks.length > 0) {
-    const rows = tasks.map(({ row }) => ({
-      id: row.id,
-      groupId: row.groupId,
-      startDate: toDateColumn(row.startDate),
-      deadline: toDateColumn(row.deadline),
-      progress: row.progress,
-      total_weight: row.total_weight?.toString() ?? null,
-      weighted_progress: row.weighted_progress?.toString() ?? null,
-    }))
+    const rows = tasks.map(({ item, changes }) => ({ id: item.row.id, changes }))
     statements.push(Prisma.sql`saved_tasks AS (
-      UPDATE "tasks" AS task SET
-        "groupId" = next."groupId", "startDate" = next."startDate", "deadline" = next."deadline",
-        "progress" = next."progress", "total_weight" = next."total_weight",
-        "weighted_progress" = next."weighted_progress", "updatedAt" = ${timestamp}
-      FROM ${recordset(rows)} AS next(
-        "id" text, "groupId" text, "startDate" date, "deadline" date,
-        "progress" float8, "total_weight" bigint, "weighted_progress" bigint
-      )
-      WHERE task."id" = next."id"
+      UPDATE "tasks" AS item SET ${assignChanged(TASK_CACHE_COLUMNS)}, "updatedAt" = ${timestamp}
+      FROM ${recordset(rows)} AS next("id" text, "changes" jsonb)
+      WHERE item."id" = next."id"
     )`)
   }
 
@@ -215,26 +227,20 @@ async function saveScope(
   }
   const habits = [...scope.habits.values()]
     .map((habit) => ({
-      habit,
-      next: { ...habit.row, currentCount: habit.row.currentCount - pendingDelta(habit.row.id) },
+      item: habit,
+      changes: changedColumns(habit.saved, habit.row, HABIT_CACHE_COLUMNS),
+      drift: habit.row.currentCount - pendingDelta(habit.row.id) - habit.saved.currentCount,
     }))
-    .filter(({ habit, next }) => differs(habit.saved, next, HABIT_CACHE_COLUMNS))
+    .filter(({ changes, drift }) => drift !== 0 || Object.keys(changes).length > 0)
   if (habits.length > 0) {
-    const rows = habits.map(({ next }) => ({
-      id: next.id,
-      groupId: next.groupId,
-      startDate: toDateColumn(next.startDate),
-      endDate: toDateColumn(next.endDate),
-      currentCount: next.currentCount,
-    }))
+    const rows = habits.map(({ item, changes, drift }) => ({ id: item.row.id, changes, drift }))
+    // The count moves by its drift, never to a total: only the edited habit is
+    // locked, and the others may have been logged since they were read.
     statements.push(Prisma.sql`saved_habits AS (
-      UPDATE "habits" AS habit SET
-        "groupId" = next."groupId", "startDate" = next."startDate", "endDate" = next."endDate",
-        "currentCount" = next."currentCount", "updatedAt" = ${timestamp}
-      FROM ${recordset(rows)} AS next(
-        "id" text, "groupId" text, "startDate" date, "endDate" date, "currentCount" int
-      )
-      WHERE habit."id" = next."id"
+      UPDATE "habits" AS item SET ${assignChanged(HABIT_CACHE_COLUMNS)},
+        "currentCount" = item."currentCount" + next."drift", "updatedAt" = ${timestamp}
+      FROM ${recordset(rows)} AS next("id" text, "changes" jsonb, "drift" int)
+      WHERE item."id" = next."id"
     )`)
   }
 
@@ -263,7 +269,7 @@ async function saveScope(
     : Prisma.sql`SELECT 1 AS saved`
   const rows = await tx.$queryRaw<HabitLog[]>`WITH ${Prisma.join(statements, ", ")} ${outcome}`
 
-  for (const { row } of [...tasks, ...habits.map(({ habit }) => habit)]) row.updatedAt = now
+  for (const { item } of [...tasks, ...habits]) item.row.updatedAt = now
   for (const item of [...scope.tasks.values(), ...scope.habits.values()]) {
     item.saved = { ...item.row } as typeof item.saved
     item.savedLabels = item.labels
