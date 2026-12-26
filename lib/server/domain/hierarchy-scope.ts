@@ -140,17 +140,17 @@ export async function extendScope(
       SELECT habit.* FROM "habits" AS habit WHERE habit."userId" = ${userId} AND ${scopedHabits}
     ),
     links AS MATERIALIZED (
-      SELECT "taskId" AS "itemId", "labelId", "inheritedFromTaskId" FROM "task_labels"
+      SELECT 'task' AS kind, "taskId" AS "itemId", "labelId", "inheritedFromTaskId" FROM "task_labels"
       WHERE "taskId" = ANY(ARRAY(SELECT "id" FROM scoped_tasks))
       UNION ALL
-      SELECT "habitId", "labelId", "inheritedFromTaskId" FROM "habit_labels"
+      SELECT 'habit', "habitId", "labelId", "inheritedFromTaskId" FROM "habit_labels"
       WHERE "habitId" = ANY(ARRAY(SELECT "id" FROM scoped_habits))
     ),
     item_labels AS (
-      SELECT "itemId", jsonb_agg(jsonb_build_object(
+      SELECT kind, "itemId", jsonb_agg(jsonb_build_object(
         'labelId', "labelId", 'inheritedFromTaskId', "inheritedFromTaskId"
       )) AS labels
-      FROM links GROUP BY "itemId"
+      FROM links GROUP BY kind, "itemId"
     ),
     log_totals AS (
       SELECT "habitId", SUM("count") AS total FROM "habit_logs"
@@ -161,7 +161,8 @@ export async function extendScope(
         SELECT jsonb_agg(jsonb_build_object(
           'row', to_jsonb(task), 'labels', COALESCE(item_labels.labels, '[]')
         ) ORDER BY task."importance" DESC, task."createdAt" DESC, task."id")
-        FROM scoped_tasks AS task LEFT JOIN item_labels ON item_labels."itemId" = task."id"
+        FROM scoped_tasks AS task
+        LEFT JOIN item_labels ON item_labels.kind = 'task' AND item_labels."itemId" = task."id"
       ), '[]') AS tasks,
       COALESCE((
         SELECT jsonb_agg(jsonb_build_object(
@@ -173,7 +174,7 @@ export async function extendScope(
           ), '[]') ELSE '[]' END
         ) ORDER BY habit."createdAt", habit."id")
         FROM scoped_habits AS habit
-        LEFT JOIN item_labels ON item_labels."itemId" = habit."id"
+        LEFT JOIN item_labels ON item_labels.kind = 'habit' AND item_labels."itemId" = habit."id"
         LEFT JOIN log_totals ON log_totals."habitId" = habit."id"
       ), '[]') AS habits,
       COALESCE((

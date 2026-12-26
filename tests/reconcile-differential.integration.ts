@@ -188,3 +188,28 @@ test("deleting a group restores the direct groups it was hiding", () =>
     assert.equal((await api.get(`/api/tasks/${child.id}`)).body.data.groupId, own.id)
     await assertFullAccountPassAgrees(userId, "after group deletion")
   }))
+
+test("a task and a habit that share an id keep their own labels", () =>
+  withAccount(async (api, userId) => {
+    const [taskLabel, habitLabel, added] = await Promise.all(
+      ["task", "habit", "added"].map((name) => create(api, "/api/labels", { name }))
+    )
+    const id = `shared-${userId}`
+    await db.task.create({ data: { id, title: "task", userId, taskLabels: { create: { labelId: taskLabel.id } } } })
+    await db.habit.create({
+      data: {
+        id, title: "habit", userId, targetCount: 5, parentTaskId: id,
+        habitLabels: { create: { labelId: habitLabel.id } },
+      },
+    })
+    const names = (item: Json) => item.labels.map(({ name }: Json) => name).sort()
+
+    const updated = await api.put(`/api/tasks/${id}`, { importance: 10 })
+    assert.equal(updated.status, 200, JSON.stringify(updated.body))
+    assert.deepEqual(names(updated.body.data), ["task"])
+    assert.deepEqual(names(updated.body.data.habits[0]), ["habit", "task"])
+    assert.equal((await api.post(`/api/habits/${id}/labels`, { labelId: added.id })).status, 200)
+    assert.deepEqual(names((await api.get(`/api/tasks/${id}`)).body.data), ["task"])
+    assert.deepEqual(names((await api.get(`/api/habits/${id}`)).body.data), ["added", "habit", "task"])
+    await assertFullAccountPassAgrees(userId, "after sharing an id")
+  }))
