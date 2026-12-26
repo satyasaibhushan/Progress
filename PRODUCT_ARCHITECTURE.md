@@ -801,7 +801,7 @@ Returns suggestion with:
 │   ├── groups.ts               # Group API client
 │   ├── labels.ts               # Label API client
 │   └── suggestions.ts          # Suggestions API client
-├── inheritance-helpers.ts      # Label/group inheritance logic
+├── server/domain/              # Task and habit workflows and hierarchy reconciliation
 ├── progress-calculator.ts      # Progress calculation engine
 └── suggestion-algorithm.ts     # Suggestion algorithm
 

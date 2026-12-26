@@ -204,7 +204,7 @@ npm run start        # Start production server
 npm run lint         # Run ESLint
 npm run typecheck    # Run TypeScript checks
 npm test             # Run unit tests
-npm run test:integration # Verify database invariants (requires DATABASE_URL)
+npm run test:integration # Run API and database tests (requires DATABASE_URL)
 npm run verify       # Run tests, lint, and type checks
 npm run db:reconcile # Repair cached habit/task progress from source data
 
@@ -261,12 +261,19 @@ npm run db:reconcile
 Vercel production deployments run committed migrations before building the
 application. Preview deployments build without changing the database.
 
-The API smoke-test scripts require an explicit authenticated cookie and never contain a reusable token:
+The integration tests call the API route handlers in-process, so they need a migrated
+database but no running server or session cookie. Each file creates its own account and
+removes it afterwards. Use a disposable database:
 
 ```bash
-SESSION_COOKIE='authjs.session-token=…' ./tests/test-apis.sh
+docker run -d --rm --name progress-test -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
+export DATABASE_URL=postgresql://postgres:test@127.0.0.1:55432/postgres
+npm run db:deploy
+npm run test:integration
+npx tsx scripts/benchmark-mutations.ts # Query counts and latency per mutation
 ```
 
-The cleanup helper additionally requires `ALLOW_DESTRUCTIVE_CLEANUP=true`.
+`tests/cleanup-test-data.sh` empties an account through a running server. It requires
+`SESSION_COOKIE` and `ALLOW_DESTRUCTIVE_CLEANUP=true`.
 
 ---

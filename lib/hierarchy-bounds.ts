@@ -10,6 +10,8 @@ export type EffectiveDateBounds = {
   maxEndDate: Date | null;
 };
 
+export const UNBOUNDED: EffectiveDateBounds = { minStartDate: null, maxEndDate: null };
+
 function laterDate(left: Date | null, right: Date | null): Date | null {
   if (!left) return right;
   if (!right) return left;
@@ -88,4 +90,64 @@ export function deriveEffectiveTaskBounds(
 
   tasks.forEach((task) => derive(task.id));
   return boundsByTaskId;
+}
+
+/**
+ * Clamp used when an ancestor's schedule changes. Unlike clampScheduleToBounds
+ * it only pulls in dates that cross the bound they belong to, and leaves an
+ * already inconsistent schedule alone unless this change clamped it.
+ */
+export function clampScheduleToChangedAncestor(
+  startDate: Date | null,
+  endDate: Date | null,
+  bounds: EffectiveDateBounds
+): { startDate: Date | null; endDate: Date | null } {
+  const { minStartDate, maxEndDate } = bounds;
+  let nextStart = startDate;
+  let nextEnd = endDate;
+  let clamped = false;
+
+  if (minStartDate && nextStart && nextStart < minStartDate) {
+    nextStart = minStartDate;
+    clamped = true;
+  }
+  if (maxEndDate && nextEnd && nextEnd > maxEndDate) {
+    nextEnd = maxEndDate;
+    clamped = true;
+  }
+  if (clamped && nextStart && nextEnd && nextStart > nextEnd) {
+    if (maxEndDate && nextStart > maxEndDate) nextStart = maxEndDate;
+    nextEnd = nextStart;
+  }
+
+  return { startDate: nextStart, endDate: nextEnd };
+}
+
+/** Clamps every schedule to its ancestors' already repaired bounds, top down. */
+export function deriveRepairedSchedules(
+  tasks: ScheduledTask[]
+): Map<string, { startDate: Date | null; deadline: Date | null; bounds: EffectiveDateBounds }> {
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  const repaired = new Map<
+    string,
+    { startDate: Date | null; deadline: Date | null; bounds: EffectiveDateBounds }
+  >();
+  const visiting = new Set<string>();
+
+  const repair = (task: ScheduledTask): EffectiveDateBounds => {
+    const cached = repaired.get(task.id);
+    if (cached) return cached.bounds;
+    if (visiting.has(task.id)) throw new Error(`Task hierarchy contains a cycle at ${task.id}`);
+    visiting.add(task.id);
+    const parent = task.parentId ? taskById.get(task.parentId) : undefined;
+    const parentBounds = parent ? repair(parent) : UNBOUNDED;
+    const { startDate, endDate } = clampScheduleToBounds(task.startDate, task.deadline, parentBounds);
+    const bounds = combineDateBounds(parentBounds, startDate, endDate);
+    visiting.delete(task.id);
+    repaired.set(task.id, { startDate, deadline: endDate, bounds });
+    return bounds;
+  };
+
+  tasks.forEach(repair);
+  return repaired;
 }
