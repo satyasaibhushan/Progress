@@ -1,8 +1,5 @@
 import { prisma } from "@/lib/prisma"
-import { reconcileUserDateBounds } from "@/lib/server/inheritance/bounds"
-import { reconcileUserGroupInheritance } from "@/lib/server/inheritance/groups"
-import { reconcileUserLabelInheritance } from "@/lib/server/inheritance/labels"
-import { reconcileUserProgress } from "@/lib/server/progress/reconcile"
+import { reconcileAccount } from "@/lib/server/domain/hierarchy-reconcile"
 
 function assertEqual(actual: unknown, expected: unknown, message: string): void {
   if (actual !== expected) {
@@ -108,11 +105,11 @@ async function main(): Promise<void> {
     })
 
     await Promise.all([
-      reconcileUserGroupInheritance(user.id),
-      reconcileUserDateBounds(user.id),
+      reconcileAccount(user.id, ["groups"]),
+      reconcileAccount(user.id, ["schedules"]),
     ])
-    await reconcileUserLabelInheritance(user.id)
-    await reconcileUserProgress(user.id)
+    await reconcileAccount(user.id, ["labels"])
+    await reconcileAccount(user.id, ["progress"])
 
     const repairedChild = await prisma.task.findUniqueOrThrow({ where: { id: child.id } })
     const repairedHabit = await prisma.habit.findUniqueOrThrow({ where: { id: habit.id } })
@@ -132,8 +129,8 @@ async function main(): Promise<void> {
     assertEqual(childLabelIds.has(oldLabel.id), true, "labels inherit from the current ancestry")
 
     await prisma.task.update({ where: { id: child.id }, data: { parentId: newRoot.id } })
-    await reconcileUserGroupInheritance(user.id)
-    await reconcileUserLabelInheritance(user.id)
+    await reconcileAccount(user.id, ["groups"])
+    await reconcileAccount(user.id, ["labels"])
     assertEqual(
       (await prisma.task.findUniqueOrThrow({ where: { id: child.id } })).groupId,
       newGroup.id,
@@ -146,7 +143,7 @@ async function main(): Promise<void> {
     assertEqual(reparentedLabelIds.has(newLabel.id), true, "reparenting adopts new inherited labels")
 
     await prisma.task.update({ where: { id: child.id }, data: { parentId: null } })
-    await reconcileUserGroupInheritance(user.id)
+    await reconcileAccount(user.id, ["groups"])
     assertEqual(
       (await prisma.task.findUniqueOrThrow({ where: { id: child.id } })).groupId,
       taskDirectGroup.id,

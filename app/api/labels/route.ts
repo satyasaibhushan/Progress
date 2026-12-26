@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma"
 import { createLabelSchema } from "@/lib/validations/label"
 import { getAuthenticatedUser, handleApiError } from "@/lib/api-helpers"
 import { deriveProgressModel } from "@/lib/progress-model"
+import { mutateAccount } from "@/lib/server/domain/account-transaction"
+import { invalid } from "@/lib/server/domain/domain-error"
 
 // GET /api/labels - Get all labels for the authenticated user
 export async function GET() {
@@ -161,34 +163,16 @@ export async function POST(request: Request) {
     const body = await request.json()
     const validatedData = createLabelSchema.parse(body)
 
-    // Check if label with same name already exists for this user
-    const existingLabel = await prisma.label.findFirst({
-      where: {
-        userId,
-        name: { equals: validatedData.name, mode: "insensitive" },
-      },
-    })
-
-    if (existingLabel) {
-      return NextResponse.json(
-        { error: "Label with this name already exists" },
-        { status: 400 }
-      )
-    }
-
-    const label = await prisma.label.create({
-      data: {
-        ...validatedData,
-        userId,
-      },
-      include: {
-        _count: {
-          select: {
-            taskLabels: true,
-            habitLabels: true,
-          },
-        },
-      },
+    const label = await mutateAccount(userId, async (tx) => {
+      const existing = await tx.label.findFirst({
+        where: { userId, name: { equals: validatedData.name, mode: "insensitive" } },
+        select: { id: true },
+      })
+      if (existing) throw invalid("Label with this name already exists")
+      return tx.label.create({
+        data: { ...validatedData, userId },
+        include: { _count: { select: { taskLabels: true, habitLabels: true } } },
+      })
     })
 
     return NextResponse.json({ data: label }, { status: 201 })
