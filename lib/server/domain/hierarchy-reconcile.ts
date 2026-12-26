@@ -193,7 +193,8 @@ function labelStatements(
 
 /**
  * Writes every difference between the working copy and the database as one
- * statement, and nothing at all when they agree. Unchanged columns are left as
+ * statement, after locking any habit whose count needs repair, and nothing at
+ * all when they agree. Unchanged columns are left as
  * they are now, not as they were read. Returns the day's log row when
  * `dayCount` leaves one behind; its habit must be locked, see `mutateAccount`.
  */
@@ -218,8 +219,8 @@ async function saveScope(
     )`)
   }
 
-  // The habit_logs trigger adds a log's change to currentCount after this
-  // statement, so a drifted count is repaired to its value before that change.
+  // The habit_logs trigger will add this change to currentCount by itself, so
+  // it does not count as drift.
   const pendingDelta = (habitId: string) => {
     if (dayCount?.habitId !== habitId) return 0
     const previous = scope.habits.get(habitId)!.logs.find(({ date }) => date.getTime() === dayCount.date.getTime())
@@ -229,17 +230,27 @@ async function saveScope(
     .map((habit) => ({
       item: habit,
       changes: changedColumns(habit.saved, habit.row, HABIT_CACHE_COLUMNS),
-      drift: habit.row.currentCount - pendingDelta(habit.row.id) - habit.saved.currentCount,
+      drifted: habit.row.currentCount - pendingDelta(habit.row.id) !== habit.saved.currentCount,
     }))
-    .filter(({ changes, drift }) => drift !== 0 || Object.keys(changes).length > 0)
+    .filter(({ changes, drifted }) => drifted || Object.keys(changes).length > 0)
   if (habits.length > 0) {
-    const rows = habits.map(({ item, changes, drift }) => ({ id: item.row.id, changes, drift }))
-    // The count moves by its drift, never to a total: only the edited habit is
-    // locked, and the others may have been logged since they were read.
+    const rows = habits.map(({ item, changes, drifted }) => ({ id: item.row.id, changes, drifted }))
+    const driftedIds = rows.filter(({ drifted }) => drifted).map(({ id }) => id)
+    // Another writer may have logged or repaired a drifted habit since it was
+    // read. Locking it first, in a statement of its own, stops further log
+    // changes and lets the save below sum every committed log. That sum excludes
+    // the day's log written alongside it, which the trigger adds afterwards.
+    if (driftedIds.length > 0) {
+      await tx.$queryRaw`
+        SELECT "id" FROM "habits" WHERE "id" = ANY(${driftedIds}::text[]) ORDER BY "id" FOR UPDATE`
+    }
     statements.push(Prisma.sql`saved_habits AS (
       UPDATE "habits" AS item SET ${assignChanged(HABIT_CACHE_COLUMNS)},
-        "currentCount" = item."currentCount" + next."drift", "updatedAt" = ${timestamp}
-      FROM ${recordset(rows)} AS next("id" text, "changes" jsonb, "drift" int)
+        "currentCount" = CASE WHEN next."drifted" THEN COALESCE((
+          SELECT SUM(log."count") FROM "habit_logs" AS log WHERE log."habitId" = item."id"
+        ), 0)::int ELSE item."currentCount" END,
+        "updatedAt" = ${timestamp}
+      FROM ${recordset(rows)} AS next("id" text, "changes" jsonb, "drifted" boolean)
       WHERE item."id" = next."id"
     )`)
   }

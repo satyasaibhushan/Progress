@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client"
 import { db } from "./api-client"
+import { reconcileUserProgress } from "./full-account-reconcile"
 
 type Work = (tx: Prisma.TransactionClient) => Promise<unknown>
 
@@ -68,17 +69,30 @@ export async function writeLogUnlocked(
   await tx.habitLog.findMany({ where: { habitId }, select: { date: true, count: true } })
 }
 
-/** The same write with its original isolation level and retry policy. */
-export async function logFromPreviousRelease(habitId: string, date: Date): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
+/**
+ * The previous release's whole logging request: the write with its original
+ * isolation level and retry policy, then the full-account progress pass in a
+ * transaction of its own. Resolves to the increments that were stored: when only
+ * the pass fails, the request reports an error but its log stays.
+ */
+export async function logFromPreviousRelease(userId: string, habitId: string, date: Date): Promise<0 | 1> {
+  const conflicted = (error: unknown) => {
+    if (!/P2034|40P01|write conflict|deadlock/.test(`${(error as { code?: string }).code} ${error}`)) throw error
+    return 0 as const
+  }
+  const write = async (attempt = 0): Promise<0 | 1> => {
     try {
-      return await db.$transaction((tx) => writeLogUnlocked(tx, habitId, date), {
+      await db.$transaction((tx) => writeLogUnlocked(tx, habitId, date), {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
         timeout: 20_000,
         maxWait: 20_000,
       })
+      return 1
     } catch (error) {
-      if ((error as { code?: string }).code !== "P2034" || attempt === 2) throw error
+      return (error as { code?: string }).code === "P2034" && attempt < 2 ? write(attempt + 1) : conflicted(error)
     }
   }
+  const stored = await write()
+  if (stored) await reconcileUserProgress(userId).catch(conflicted)
+  return stored
 }

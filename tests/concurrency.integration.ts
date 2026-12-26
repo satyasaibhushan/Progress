@@ -19,7 +19,7 @@ async function linkedHabit(prefix: string) {
   const habit = await create(api, "/api/habits", {
     title: "Habit", type: "DAILY", targetCount: 100, maxCountPerDay: 100, parentTaskId: root.id,
   })
-  return { api, root, habit, logUrl: `/api/habits/${habit.id}/log` }
+  return { api, userId: api.userId!, root, habit, logUrl: `/api/habits/${habit.id}/log` }
 }
 
 async function assertCounts(habitId: string, expected: number) {
@@ -44,12 +44,12 @@ for (const isolationLevel of [Serializable, ReadCommitted]) {
 }
 
 test("an unlocked writer that arrives during a logging request is counted or refused", async () => {
-  const { api, root, habit, logUrl } = await linkedHabit("locked-first")
+  const { api, userId, root, habit, logUrl } = await linkedHabit("locked-first")
   // The request holds the habit and waits to save the parent's progress.
   const parent = await holdTransaction((tx) => tx.$queryRaw`SELECT 1 FROM "tasks" WHERE "id" = ${root.id} FOR UPDATE`)
   const locked = api.post(logUrl, {})
   await parent.waitForBlocked(1)
-  const unlocked = logFromPreviousRelease(habit.id, today).then(() => 1, () => 0)
+  const unlocked = logFromPreviousRelease(userId, habit.id, today)
   await parent.waitForBlocked(2)
   await parent.commit()
   const { status } = await locked
@@ -70,16 +70,18 @@ test("a logging request that loses a deadlock is retried", async () => {
 })
 
 test("writers from both releases racing freely lose nothing", async () => {
-  const { api, habit, logUrl } = await linkedHabit("mixed")
-  const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) =>
-    i % 3 === 0
-      ? logFromPreviousRelease(habit.id, today)
-      : api.post(logUrl, {}).then(({ status }) => assert.ok(status < 300, `status ${status}`))
-  ))
-  // The previous release may give up after its three attempts, but only with an error.
-  const requests = results.filter((_, i) => i % 3 !== 0)
-  assert.deepEqual(requests.filter(({ status }) => status === "rejected"), [])
-  await assertCounts(habit.id, results.filter(({ status }) => status === "fulfilled").length)
+  const { api, userId, habit, logUrl } = await linkedHabit("mixed")
+  const stored = await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+    // The previous release may give up after its three attempts, but only with an error.
+    if (i % 3 === 0) return logFromPreviousRelease(userId, habit.id, today)
+    const { status } = await api.post(logUrl, {})
+    assert.ok(status < 300, `status ${status}`)
+    return 1
+  }))
+  // The previous release's progress pass can cache a count it read before another
+  // commit, so the cached count is only certain again after the next request.
+  await expectStatus(200, api.post(logUrl, {}))
+  await assertCounts(habit.id, stored.reduce<number>((total, count) => total + count, 1))
 })
 
 for (const drift of [0, 7]) {
@@ -95,6 +97,51 @@ for (const drift of [0, 7]) {
     await unlocked.commit()
     await expectStatus(200, regroup)
     await assertCounts(habit.id, 2)
+  })
+}
+
+/** A second habit under the same root with 5 logged and only 3 cached. */
+async function driftedSibling(api: ApiClient, rootId: string) {
+  const sibling = await create(api, "/api/habits", {
+    title: "Sibling", type: "DAILY", targetCount: 100, maxCountPerDay: 100, parentTaskId: rootId,
+  })
+  await expectStatus(201, api.post(`/api/habits/${sibling.id}/log`, { count: 5 }))
+  await db.habit.update({ where: { id: sibling.id }, data: { currentCount: 3 } })
+  return sibling
+}
+
+test("a drifted sibling repaired by the previous release is not repaired twice", async () => {
+  const { api, userId, root, habit, logUrl } = await linkedHabit("drift-twice")
+  const other = await create(api, "/api/habits", { title: "Other", type: "DAILY", targetCount: 100, parentTaskId: root.id })
+  await expectStatus(201, api.post(logUrl, {}))
+  const sibling = await driftedSibling(api, root.id)
+  // The request has seen the drift and waits to write its own log.
+  const log = await holdTransaction((tx) => tx.$queryRaw`SELECT 1 FROM "habit_logs" WHERE "habitId" = ${habit.id} FOR UPDATE`)
+  const request = api.post(logUrl, {})
+  await log.waitForBlocked(1)
+  const previous = logFromPreviousRelease(userId, other.id, today)
+  await Promise.race([previous, log.waitForBlocked(2)])
+  await log.commit()
+  await expectStatus(200, request)
+  assert.equal(await previous, 1)
+  await assertCounts(sibling.id, 5)
+  await assertCounts(habit.id, 2)
+})
+
+for (const change of ["log", "group"]) {
+  test(`a drift repair counts what was logged while it waited (${change} change)`, async () => {
+    const { api, root, logUrl } = await linkedHabit("drift-fresh")
+    const group = await create(api, "/api/groups", { name: "Group" })
+    const sibling = await driftedSibling(api, root.id)
+    const previous = await holdTransaction((tx) => tx.$queryRaw`SELECT 1 FROM "habits" WHERE "id" = ${sibling.id} FOR UPDATE`)
+    const request = change === "log" ? api.post(logUrl, {}) : api.put(`/api/tasks/${root.id}`, { groupId: group.id })
+    await previous.waitForBlocked(1)
+    await previous.commit(async (tx) => {
+      await writeLogUnlocked(tx, sibling.id, today)
+      await tx.habit.update({ where: { id: sibling.id }, data: { currentCount: 6 } })
+    })
+    assert.ok((await request).status < 300)
+    await assertCounts(sibling.id, 6)
   })
 }
 
