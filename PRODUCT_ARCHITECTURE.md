@@ -44,7 +44,6 @@
 │  │  - /api/habits              (CRUD + Logging)        │   │
 │  │  - /api/labels              (CRUD)                  │   │
 │  │  - /api/suggestions         (Algorithm)             │   │
-│  │  - /api/analytics           (Queries)               │   │
 │  │  - /mcp                     (Read-only MCP tools)    │   │
 │  └─────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────┘
