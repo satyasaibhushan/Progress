@@ -16,8 +16,10 @@ const nextConfig: NextConfig = {
             value: "no-store",
           },
           {
+            // No form-action: Chromium also applies it to the redirect after Allow, which goes to the
+            // client's registered callback on another origin.
             key: "Content-Security-Policy",
-            value: "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            value: "frame-ancestors 'none'; base-uri 'none'",
           },
           {
             key: "X-Frame-Options",
