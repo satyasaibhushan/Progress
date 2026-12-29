@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma"
-import type { OAuthServerConfig } from "@/lib/oauth/config"
+import { resolveScope, type OAuthServerConfig } from "@/lib/oauth/config"
 import { createOpaqueToken } from "@/lib/oauth/crypto"
 import { OAuthProtocolError } from "@/lib/oauth/protocol"
 
@@ -184,17 +184,11 @@ export function validateClientRegistration(
     )
   }
 
-  const scope = getString(
-    metadata.scope,
-    "scope",
-    512,
-    config.scopes.join(" "),
+  const scope = resolveScope(
+    getString(metadata.scope, "scope", 512, config.scopes.join(" ")),
+    config,
   )
-  const requestedScopes = new Set(scope.split(/\s+/).filter(Boolean))
-  if (
-    requestedScopes.size !== config.scopes.length
-    || config.scopes.some((required) => !requestedScopes.has(required))
-  ) {
+  if (!scope) {
     throw new OAuthProtocolError(
       "invalid_client_metadata",
       "The requested scope is not supported",
@@ -212,7 +206,7 @@ export function validateClientRegistration(
     grantTypes,
     responseTypes: ["code"],
     tokenEndpointAuthMethod: "none",
-    scope: config.scopes.join(" "),
+    scope,
   }
 }
 

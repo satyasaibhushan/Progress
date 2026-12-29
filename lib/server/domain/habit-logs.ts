@@ -4,7 +4,7 @@ import { calculateHabitPeriodMetrics } from "@/lib/habit-period-metrics"
 import { calculateHabitProgress } from "@/lib/progress-model"
 import { prisma } from "@/lib/prisma"
 import { mutateAccount } from "@/lib/server/domain/account-transaction"
-import { invalid, notFound } from "@/lib/server/domain/domain-error"
+import { DomainError, invalid, notFound } from "@/lib/server/domain/domain-error"
 import { reconcileScope } from "@/lib/server/domain/hierarchy-reconcile"
 import { loadScope, type HierarchyScope, type ScopeHabit } from "@/lib/server/domain/hierarchy-scope"
 import type { RequestBody } from "@/lib/server/domain/http"
@@ -52,11 +52,11 @@ async function setDayCount(
   }
 }
 
-export async function recordHabitLog(userId: string, id: string, body: RequestBody) {
-  const input = logHabitSchema.parse(body())
+/** Loads the habit, checks the day is one it can be logged on, and stores the count `next` picks from the current one. */
+function changeDay(userId: string, id: string, input: string | undefined, next: (current: number) => number) {
   return mutateAccount(userId, async (tx, timeZone) => {
     const today = getDateKeyInTimeZone(new Date(), timeZone)
-    const day = input.date === undefined ? today : getDateKeyFromInput(input.date, timeZone)
+    const day = input === undefined ? today : getDateKeyFromInput(input, timeZone)
     if (!day) throw invalid("Invalid date")
     if (day > today) throw invalid("Cannot log habit for future dates")
 
@@ -68,11 +68,35 @@ export async function recordHabitLog(userId: string, id: string, body: RequestBo
 
     const date = new Date(`${day}T00:00:00.000Z`)
     const existing = habit.logs.find((log) => log.date.getTime() === date.getTime())
-    const count = (existing?.count ?? 0) + input.count
+    const previous = existing?.count ?? 0
+    const count = next(previous)
     assertWithinDayLimit(habit, count)
     const { log, totals } = await setDayCount(tx, scope, habit, date, count, timeZone)
-    return { created: !existing, response: { data: log, ...totals } }
+    return { day, previous, count, log, totals }
   }, { lockHabitId: id })
+}
+
+export async function recordHabitLog(userId: string, id: string, body: RequestBody) {
+  const input = logHabitSchema.parse(body())
+  const { previous, log, totals } = await changeDay(userId, id, input.date, (current) => current + input.count)
+  return { created: previous === 0, response: { data: log, ...totals } }
+}
+
+/**
+ * Sets the day's count, so a repeated request changes nothing more. With
+ * `expectedCount` it refuses a day that was changed in the meantime.
+ */
+export async function setHabitDay(
+  userId: string,
+  input: { id: string; date: string; count: number; expectedCount?: number }
+) {
+  const { day, previous, count, totals } = await changeDay(userId, input.id, input.date, (current) => {
+    if (input.expectedCount !== undefined && current !== input.expectedCount) {
+      throw new DomainError(409, `This day changed in the meantime and is now at ${current}`)
+    }
+    return input.count
+  })
+  return { habitId: input.id, date: day, previousCount: previous, count, currentCount: totals.currentCount, progress: totals.progress }
 }
 
 export async function listHabitLogs(userId: string, id: string, searchParams: URLSearchParams) {

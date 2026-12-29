@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { ApiClient, createTestAccount, daysFromToday, expectStatus, removeTestAccounts, type Json } from "./support/api-client"
+import { setHabitDay } from "@/lib/server/domain/habit-logs"
 
 let api: ApiClient
 let group: Json
@@ -177,4 +178,24 @@ test("habit lists filter and paginate", async () => {
   const grouped = await expectStatus(200, api.get(`/api/habits?groupId=${group.id}&status=active`))
   assert.deepEqual(grouped.data.map(({ title }: Json) => title), ["Meditation"])
   assert.deepEqual(grouped.statusCounts, { active: 1, future: 0, completed: 0 })
+})
+
+test("setting a day over MCP is repeatable, moves the totals and respects the habit's rules", async () => {
+  const { id, userId } = await createHabit({ title: "Reading", type: "DAILY", targetCount: 10, maxCountPerDay: 3, startDate: daysFromToday(-5) })
+  const day = daysFromToday(-1)
+  const set = (input: object) => setHabitDay(userId, { id, date: day, count: 2, ...input })
+  const first = await set({})
+  assert.deepEqual([first.date, first.previousCount, first.count, first.currentCount], [day, 0, 2, 2])
+  const again = await set({})
+  assert.deepEqual([again.previousCount, again.count, again.currentCount], [2, 2, 2])
+
+  await assert.rejects(set({ count: 4 }), /Max count per day is 3/)
+  await assert.rejects(set({ date: daysFromToday(2) }), /future/)
+  await assert.rejects(set({ date: daysFromToday(-9) }), /before start date/)
+  await assert.rejects(set({ count: 0, expectedCount: 1 }), /changed in the meantime/)
+  await assert.rejects(setHabitDay("someone-else", { id, date: day, count: 1 }))
+
+  const cleared = await set({ count: 0, expectedCount: 2 })
+  assert.deepEqual([cleared.previousCount, cleared.count, cleared.currentCount], [2, 0, 0])
+  assert.deepEqual((await expectStatus(200, api.get(`/api/habits/${id}/log`))).data, [])
 })

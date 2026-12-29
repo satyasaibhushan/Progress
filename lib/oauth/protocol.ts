@@ -1,4 +1,4 @@
-import type { OAuthServerConfig } from "@/lib/oauth/config"
+import { resolveScope, type OAuthServerConfig } from "@/lib/oauth/config"
 
 const PKCE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/
 const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/
@@ -113,14 +113,8 @@ export function validateAuthorizationRequest(
     throw new OAuthProtocolError("invalid_request", "state is required")
   }
 
-  const requestedScopes = new Set(scope?.split(/\s+/).filter(Boolean))
-  const hasUnknownScope = [...requestedScopes].some(
-    (requested) => !config.scopes.includes(requested),
-  )
-  const missesRequiredScope = config.scopes.some(
-    (required) => !requestedScopes.has(required),
-  )
-  if (hasUnknownScope || missesRequiredScope || scope !== client.scope) {
+  const grantedScope = resolveScope(scope || "", config)
+  if (!grantedScope || scope !== client.scope) {
     throw new OAuthProtocolError("invalid_scope", "Requested scope is not supported")
   }
 
@@ -128,7 +122,7 @@ export function validateAuthorizationRequest(
     clientId,
     redirectUri,
     resource,
-    scope: config.scopes.join(" "),
+    scope: grantedScope,
     state,
     codeChallenge,
   }

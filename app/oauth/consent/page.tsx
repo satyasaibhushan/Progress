@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth"
+import { HABIT_LOG_SCOPE } from "@/lib/oauth/config"
 import { findOAuthClient } from "@/lib/oauth/clients"
 import { getAuthorizationRequest } from "@/lib/oauth/store"
 import { Button } from "@/components/ui/button"
@@ -46,6 +47,7 @@ export default async function OAuthConsentPage({
     )
   }
 
+  const canLogHabits = pending.scope.split(" ").includes(HABIT_LOG_SCOPE)
   const callbackUrl = new URL(pending.redirectUri)
   const isLoopbackCallback = callbackUrl.hostname === "localhost"
     || callbackUrl.hostname === "127.0.0.1"
@@ -57,7 +59,7 @@ export default async function OAuthConsentPage({
         <CardHeader>
           <CardTitle>Connect {client.clientName}</CardTitle>
           <CardDescription>
-            {client.clientName} is requesting read-only access to your Progress account.
+            {client.clientName} is requesting {canLogHabits ? "permission to read your Progress account and log habits" : "read-only access to your Progress account"}.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -67,8 +69,13 @@ export default async function OAuthConsentPage({
               <li>Read your task progress and status</li>
               <li>Read your habit progress and streaks</li>
               <li>Read groups, labels, dates, and recent habit logs</li>
+              {canLogHabits && <li>Set how often you did a habit on a day, including back to zero</li>}
             </ul>
-            <p className="mt-3 text-sm font-medium">It cannot modify or delete data.</p>
+            <p className="mt-3 text-sm font-medium">
+              {canLogHabits
+                ? "It cannot change or delete tasks, habits or anything else."
+                : "It cannot modify or delete data."}
+            </p>
           </div>
 
           <div className="text-sm text-muted-foreground">
@@ -97,7 +104,7 @@ export default async function OAuthConsentPage({
               Cancel
             </Button>
             <Button type="submit" name="decision" value="allow">
-              Allow read-only access
+              {canLogHabits ? "Allow reading and habit logging" : "Allow read-only access"}
             </Button>
           </form>
         </CardContent>

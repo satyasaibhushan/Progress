@@ -1,4 +1,6 @@
 const DEFAULT_SCOPE = "progress:read"
+/** Optional: a client has to ask for it by name, and the consent screen says so. */
+export const HABIT_LOG_SCOPE = "progress:log"
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 const DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 const DEFAULT_REFRESH_TOKEN_REUSE_GRACE_SECONDS = 10
@@ -16,6 +18,7 @@ export type OAuthServerConfig = {
   registrationEndpoint: URL
   revocationEndpoint: URL
   jwksUrl: URL
+  /** Every connection has these. */
   scopes: string[]
   accessTokenTtlSeconds: number
   refreshTokenTtlSeconds: number
@@ -160,6 +163,17 @@ export function readOAuthServerConfig(
   }
 }
 
+/**
+ * The requested scopes in one fixed order, or null when one is unknown or a
+ * required one is missing.
+ */
+export function resolveScope(requested: string, config: OAuthServerConfig): string | null {
+  const wanted = new Set(requested.split(/\s+/).filter(Boolean))
+  if (config.scopes.some((required) => !wanted.has(required))) return null
+  const granted = [...new Set([...config.scopes, HABIT_LOG_SCOPE])].filter((scope) => wanted.has(scope))
+  return granted.length === wanted.size ? granted.join(" ") : null
+}
+
 export function getAuthorizationServerMetadata(config: OAuthServerConfig) {
   return {
     issuer: config.issuer,
@@ -173,7 +187,7 @@ export function getAuthorizationServerMetadata(config: OAuthServerConfig) {
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint_auth_methods_supported: ["none"],
-    scopes_supported: config.scopes,
+    scopes_supported: [...new Set([...config.scopes, HABIT_LOG_SCOPE])],
   }
 }
 
@@ -182,6 +196,7 @@ export function getProtectedResourceMetadata(config: OAuthServerConfig) {
     resource: config.resourceUrl.toString(),
     authorization_servers: [config.issuer],
     bearer_methods_supported: ["header"],
+    // Clients ask for everything listed here by default, so habit logging stays out.
     scopes_supported: config.scopes,
   }
 }

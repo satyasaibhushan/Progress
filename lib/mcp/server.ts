@@ -9,6 +9,9 @@ import {
   logMcpAuditEvent,
   type McpPrincipal,
 } from "@/lib/mcp/auth"
+import { HABIT_LOG_SCOPE } from "@/lib/oauth/config"
+import { DomainError } from "@/lib/server/domain/domain-error"
+import { setHabitDay } from "@/lib/server/domain/habit-logs"
 import {
   getProgressItem,
   getProgressOverview,
@@ -27,6 +30,7 @@ export type ProgressMcpDataSource = {
   listTasks(userId: string, options: McpListOptions): Promise<JsonObject>
   listHabits(userId: string, options: McpHabitListOptions): Promise<JsonObject>
   getItem(userId: string, kind: "task" | "habit", id: string): Promise<JsonObject>
+  setHabitDay(userId: string, input: Parameters<typeof setHabitDay>[1]): Promise<JsonObject>
 }
 
 const defaultDataSource: ProgressMcpDataSource = {
@@ -34,6 +38,7 @@ const defaultDataSource: ProgressMcpDataSource = {
   listTasks: listProgressTasks,
   listHabits: listProgressHabits,
   getItem: getProgressItem,
+  setHabitDay,
 }
 
 const readOnlyAnnotations = {
@@ -43,12 +48,12 @@ const readOnlyAnnotations = {
   openWorldHint: false,
 } as const
 
-function securityMetadata(config: McpAuthConfig): Record<string, unknown> {
+function securityMetadata(scopes: string[]): Record<string, unknown> {
   return {
     securitySchemes: [
       {
         type: "oauth2",
-        scopes: config.requiredScopes,
+        scopes,
       },
     ],
   }
@@ -90,13 +95,14 @@ function authorizeTool(
   authInfo: AuthInfo | undefined,
   principal: McpPrincipal,
   config: McpAuthConfig,
+  requiredScopes: string[] = config.requiredScopes,
 ) {
   if (authInfo?.extra?.userId !== principal.userId) {
     return toolAuthError(config, "Authentication context is missing or invalid")
   }
 
   const grantedScopes = new Set(authInfo.scopes)
-  const missingScopes = config.requiredScopes.filter(
+  const missingScopes = requiredScopes.filter(
     (scope) => !grantedScopes.has(scope),
   )
   if (missingScopes.length > 0) {
@@ -118,7 +124,7 @@ export function createProgressMcpServer(
     name: "progress",
     version: "1.0.0",
   })
-  const metadata = securityMetadata(config)
+  const metadata = securityMetadata(config.requiredScopes)
 
   server.registerTool(
     "get_progress_overview",
@@ -287,6 +293,53 @@ export function createProgressMcpServer(
       }
     },
   )
+
+  // A read-only connection is not even told that this exists.
+  if (principal.scopes.includes(HABIT_LOG_SCOPE)) {
+    const scopes = [...config.requiredScopes, HABIT_LOG_SCOPE]
+
+    server.registerTool(
+      "set_habit_day",
+      {
+        title: "Log a habit",
+        description: "Set how often the authenticated user did one habit on one day. count is the total for that day, not an amount to add, and 0 clears the day. Returns previousCount, so the change can be taken back.",
+        inputSchema: {
+          id: z.string().trim().min(1).max(128),
+          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD in the user's timezone"),
+          count: z.number().int().min(0).max(1000),
+          expectedCount: z.number().int().min(0).max(1000).optional()
+            .describe("Refuse when the day's count is not this any more"),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        _meta: securityMetadata(scopes),
+      },
+      async (input, extra) => {
+        const authError = authorizeTool(extra.authInfo, principal, config, scopes)
+        if (authError) return authError
+        const audit = (outcome: "allowed" | "denied" | "error", status: number) => logMcpAuditEvent({
+          requestId: String(extra.requestId),
+          outcome,
+          action: "set_habit_day",
+          principal,
+          status,
+        })
+
+        try {
+          const data = await dataSource.setHabitDay(principal.userId, input)
+          audit("allowed", 200)
+          return toolResult(data)
+        } catch (error) {
+          if (error instanceof DomainError) {
+            audit("denied", error.status)
+            // Tells a refusal, where nothing changed, from a failure that proves nothing.
+            return { ...toolResult({ refused: error.message }), isError: true }
+          }
+          audit("error", 500)
+          throw error
+        }
+      },
+    )
+  }
 
   return server
 }

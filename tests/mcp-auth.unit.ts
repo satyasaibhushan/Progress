@@ -300,3 +300,29 @@ test("Progress access tokens reject an incorrect audience or missing scope", asy
     ),
   )
 })
+
+test("habit logging is granted only when asked for by name", () => {
+  const register = (scope?: string) => validateClientRegistration(
+    { redirect_uris: ["http://127.0.0.1:8765/callback"], scope },
+    config,
+  ).scope
+  assert.equal(register(), "progress:read")
+  assert.equal(register("progress:log progress:read"), "progress:read progress:log")
+  for (const scope of ["progress:log", "progress:read progress:write"]) assert.throws(() => register(scope), OAuthProtocolError)
+
+  assert.deepEqual(getProtectedResourceMetadata(config).scopes_supported, ["progress:read"])
+  assert.deepEqual(getAuthorizationServerMetadata(config).scopes_supported, ["progress:read", "progress:log"])
+
+  const authorize = (scope: string, registered: string) => {
+    const url = new URL("https://progress.example.com/oauth/authorize")
+    url.search = new URLSearchParams({
+      response_type: "code", client_id: client.clientId, redirect_uri: client.redirectUris[0],
+      resource: "https://progress.example.com/mcp", scope, state: "s",
+      code_challenge: createPkceChallenge("a".repeat(64)), code_challenge_method: "S256",
+    }).toString()
+    return validateAuthorizationRequest(url, config, { ...client, scope: registered }).scope
+  }
+  assert.equal(authorize("progress:read progress:log", "progress:read progress:log"), "progress:read progress:log")
+  // A client that registered for reading cannot widen itself later.
+  assert.throws(() => authorize("progress:read progress:log", "progress:read"), OAuthProtocolError)
+})

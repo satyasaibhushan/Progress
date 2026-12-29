@@ -1,6 +1,7 @@
 # Progress MCP server
 
-Progress exposes a remote, read-only MCP server at `/mcp`. The same application
+Progress exposes a remote MCP server at `/mcp`. It is read-only unless a client
+asks to log habits and you allow it. The same application
 acts as the OAuth authorization server and MCP resource server. A user's normal
 Auth.js/Google session authenticates the consent screen; it is never accepted as
 an MCP credential.
@@ -33,8 +34,8 @@ return `403`.
 
 ## Tools
 
-All tools require `progress:read`, are marked read-only and idempotent, and
-derive the internal user from the access token rather than accepting a
+All tools require `progress:read` and are idempotent. All but the last are
+marked read-only. They derive the internal user from the access token rather than accepting a
 `userId` argument.
 
 | Tool | Result |
@@ -43,6 +44,15 @@ derive the internal user from the access token rather than accepting a
 | `list_tasks` | Up to 100 tasks, filtered by status and text, with hierarchy, groups, labels, dates, and derived progress |
 | `list_habits` | Up to 100 habits, filtered by status, type, and text, with streak and current-period metrics |
 | `get_progress_item` | One task or habit; habit details include at most 30 recent logs |
+| `set_habit_day` | Sets one habit's count for one day, with 0 clearing it, and returns the count before |
+
+`set_habit_day` also requires `progress:log` and is listed only for connections
+that have it. A client has to register and authorize with
+`progress:read progress:log`, and the consent screen then says so. The scope is
+advertised in the authorization-server metadata alone, because clients ask for
+everything the protected-resource metadata lists. A connection made for reading
+cannot be widened: it has to be registered again. A refusal, such as a day in
+the future, returns `refused` with its reason and has changed nothing.
 
 ## Production configuration
 
@@ -83,7 +93,7 @@ one-use authorization codes, and rotating refresh tokens.
    callback, the exact MCP resource, requested scope, state, and a PKCE
    challenge.
 4. Progress asks the user to sign in with the existing Google flow and displays
-   a read-only consent screen.
+   a consent screen that names what the client asked for.
 5. Progress returns a one-use, five-minute authorization code to the client's
    registered callback listener.
 6. The client exchanges the code and PKCE verifier for a 15-minute signed access
@@ -101,7 +111,7 @@ authenticated key derived from the OAuth signing key; Progress accepts that
 cached result only during the configured grace period. The encrypted value is
 unusable after signing-key rotation and never appears in logs.
 Access tokens are RS256 JWTs bound to the exact issuer, `/mcp` audience,
-internal user ID, registered client ID, and `progress:read` scope. Each MCP
+internal user ID, registered client ID, and granted scopes. Each MCP
 request also verifies that the referenced Progress user still exists.
 
 Changing the signing key invalidates active access tokens. Existing refresh

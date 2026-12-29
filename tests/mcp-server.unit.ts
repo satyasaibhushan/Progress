@@ -5,6 +5,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
 import { createProgressMcpServer, type ProgressMcpDataSource } from "../lib/mcp/server"
 import { readMcpAuthConfig } from "../lib/mcp/config"
 import type { McpPrincipal } from "../lib/mcp/auth"
+import { DomainError } from "../lib/server/domain/domain-error"
 
 const config = readMcpAuthConfig({
   NEXTAUTH_URL: "https://progress.example.com",
@@ -52,8 +53,9 @@ async function invokeMcp(
   body: Record<string, unknown>,
   dataSource: ProgressMcpDataSource,
   requestAuthInfo: AuthInfo = authInfo,
+  scopes: string[] = principal.scopes,
 ): Promise<{ response: Response; body: JsonRpcResponse }> {
-  const server = createProgressMcpServer(principal, config, dataSource)
+  const server = createProgressMcpServer({ ...principal, scopes }, config, dataSource)
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -100,6 +102,12 @@ function createDataSource() {
     async getItem(userId, kind, id) {
       calls.push({ action: "getItem", userId, input: { kind, id } })
       return { kind, item: { id } }
+    },
+    async setHabitDay(userId, input) {
+      calls.push({ action: "setHabitDay", userId, input })
+      if (input.count > 5) throw new DomainError(400, "Max count per day is 5")
+      if (input.id === "broken") throw new Error("connection lost")
+      return { habitId: input.id, previousCount: 1, count: input.count }
     },
   }
 
@@ -197,4 +205,47 @@ test("MCP tools reject a mismatched transport identity before loading data", asy
     /insufficient_scope/,
   )
   assert.deepEqual(calls, [])
+})
+
+const logScopes = ["progress:read", "progress:log"]
+const setDay = (args: Record<string, unknown>) => ({
+  jsonrpc: "2.0",
+  id: 4,
+  method: "tools/call",
+  params: { name: "set_habit_day", arguments: { id: "habit-1", date: "2026-03-02", count: 2, ...args } },
+})
+
+test("habit logging exists only for a connection that was granted it", async () => {
+  const { dataSource, calls } = createDataSource()
+  const list = { jsonrpc: "2.0", id: 5, method: "tools/list", params: {} }
+  const granted = await invokeMcp(list, dataSource, { ...authInfo, scopes: logScopes }, logScopes)
+  const tool = granted.body.result?.tools?.find(({ name }) => name === "set_habit_day")
+  assert.equal(tool?.annotations?.readOnlyHint, false)
+  assert.deepEqual(tool?._meta?.securitySchemes, [{ type: "oauth2", scopes: logScopes }])
+
+  const readOnly = await invokeMcp(setDay({}), dataSource)
+  assert.ok(readOnly.body.error || readOnly.body.result?.isError)
+  // The token that came with the call decides too, not only the one the server was built for.
+  const stale = await invokeMcp(setDay({}), dataSource, authInfo, logScopes)
+  assert.equal(stale.body.result?.isError, true)
+  assert.deepEqual(calls, [])
+})
+
+test("set_habit_day sets the user's day and tells a refusal from a failure", async () => {
+  const { dataSource, calls } = createDataSource()
+  const call = async (args: Record<string, unknown>) =>
+    (await invokeMcp(setDay(args), dataSource, { ...authInfo, scopes: logScopes }, logScopes)).body.result
+  assert.deepEqual((await call({}))?.structuredContent, { habitId: "habit-1", previousCount: 1, count: 2 })
+  assert.deepEqual(calls, [{ action: "setHabitDay", userId: "progress-user", input: { id: "habit-1", date: "2026-03-02", count: 2 } }])
+
+  const refused = await call({ count: 6 })
+  assert.equal(refused?.isError, true)
+  assert.deepEqual(refused?.structuredContent, { refused: "Max count per day is 5" })
+  const failed = await call({ id: "broken" })
+  assert.equal(failed?.isError, true)
+  assert.equal(failed?.structuredContent, undefined)
+
+  const before = calls.length
+  for (const bad of [{ count: -1 }, { count: 1.5 }, { date: "today" }]) assert.equal((await call(bad))?.isError, true)
+  assert.equal(calls.length, before)
 })
