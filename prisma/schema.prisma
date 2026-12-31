@@ -199,6 +199,7 @@ model Task {
   weighted_progress BigInt?
   startDate         DateTime?   @db.Date
   deadline          DateTime?   @db.Date
+  archivedAt        DateTime?
   groupId           String?
   directGroupId     String?
   parentId          String?

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { ValidationError } from "@/lib/errors";
+import { LIVE_HABIT, LIVE_TASK } from "@/lib/server/domain/archive";
 import type { Prisma } from "@prisma/client";
 
 /** Pass the transaction client when the check guards a write in that transaction. */
@@ -28,7 +29,7 @@ export async function validateUniqueGroupName(
 }
 
 /**
- * Validates that a habit title is unique for the user
+ * Validates that a habit title is unique for the user, archived habits aside
  */
 export async function validateUniqueHabitTitle(
 	userId: string,
@@ -40,6 +41,7 @@ export async function validateUniqueHabitTitle(
 		where: {
 			userId,
 			title: { equals: title, mode: "insensitive" },
+			...LIVE_HABIT,
 			...(excludeId && { id: { not: excludeId } }),
 		},
 	});
@@ -50,7 +52,8 @@ export async function validateUniqueHabitTitle(
 }
 
 /**
- * Validates that a task title is unique within the same parent level
+ * Validates that a task title is unique within the same parent level. An archived
+ * top-level task does not hold its title, so a goal can be started afresh.
  */
 export async function validateUniqueTaskTitle(
 	userId: string,
@@ -64,6 +67,7 @@ export async function validateUniqueTaskTitle(
 			userId,
 			title: { equals: title, mode: "insensitive" },
 			parentId,
+			...(parentId === null && LIVE_TASK),
 			...(excludeId && { id: { not: excludeId } }),
 		},
 	});

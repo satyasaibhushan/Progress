@@ -22,6 +22,7 @@ import {
 import { listResponse } from "@/lib/server/domain/item-list"
 import {
   assertGroupMatchesParent,
+  assertParentLive,
   assertWithinBounds,
   effectiveBounds,
   groupIsInherited,
@@ -42,8 +43,8 @@ import { createTaskComparator } from "@/lib/server/ranking/task-ranking"
 import { buildTaskTree, groupTasksByParentId, treeContainsTaskId } from "@/lib/server/tree/task-tree"
 import { getDateKeyInTimeZone, getUserTimezone } from "@/lib/user-timezone"
 import { serializeTask } from "@/lib/utils"
-import { createTaskSchema, updateTaskSchema } from "@/lib/validations/task"
-import { validateUniqueTaskTitle } from "@/lib/validations/uniqueness"
+import { archiveTaskSchema, createTaskSchema, updateTaskSchema } from "@/lib/validations/task"
+import { validateUniqueHabitTitle, validateUniqueTaskTitle } from "@/lib/validations/uniqueness"
 
 export async function listTasks(userId: string, searchParams: URLSearchParams) {
   const parentId = searchParams.get("parentId")
@@ -78,7 +79,11 @@ export async function listTasks(userId: string, searchParams: URLSearchParams) {
   }
 
   const { compare, getMeta } = createTaskComparator<(typeof tasks)[number]>()
-  const options = { rankOf: (task: (typeof tasks)[number]) => getMeta(task).rank, serialize: serializeTask }
+  const options = {
+    rankOf: (task: (typeof tasks)[number]) => getMeta(task).rank,
+    isArchived: (task: (typeof tasks)[number]) => task.archivedAt !== null,
+    serialize: serializeTask,
+  }
   if (nested) {
     // Trees keep the query's importance order at every level; only flat lists are ranked.
     return listResponse(buildTaskTree(groupTasksByParentId(tasks), parentFilter), searchParams, {
@@ -151,6 +156,7 @@ export async function createTask(userId: string, body: RequestBody) {
       : emptyScope(userId)
     const parent = input.parentId ? scope.tasks.get(input.parentId) : undefined
     if (input.parentId && !parent) throw notFound("Parent task not found")
+    assertParentLive(parent)
     const parentGroupId = parent?.row.groupId ?? null
     if (parent) {
       assertWithinBounds(TASK_NOUN, startDate, deadline, effectiveBounds(scope, parent.row.id))
@@ -203,6 +209,7 @@ export async function updateTask(userId: string, id: string, body: RequestBody) 
 
     const parentId = fields.parentId === undefined ? existing.parentId : fields.parentId
     const parentChanged = parentId !== existing.parentId
+    if (parentChanged && existing.archivedAt) throw invalid("Restore this task before moving it")
     if ((fields.title && fields.title !== existing.title) || parentChanged) {
       await validateUniqueTaskTitle(userId, fields.title ?? existing.title, parentId, id, tx)
     }
@@ -218,6 +225,7 @@ export async function updateTask(userId: string, id: string, body: RequestBody) 
 
     const parent = parentId ? scope.tasks.get(parentId) : undefined
     const parentGroupId = parent?.row.groupId ?? null
+    if (parentChanged) assertParentLive(parent)
     const parentBounds = parent ? effectiveBounds(scope, parent.row.id) : UNBOUNDED
     if (parent) {
       assertGroupMatchesParent(TASK_NOUN, parentGroupId, groupInput, true)
@@ -254,6 +262,32 @@ export async function updateTask(userId: string, id: string, body: RequestBody) 
     }
     if (labelIds !== undefined) await setDirectLabels(tx, scope, task, parentId, labelIds)
     await reconcileScope(tx, scope)
+    return viewTask(scope, id, { habits: true, children: true })
+  })
+}
+
+/** Hides or brings back a whole tree. Progress, dates, labels and logs stay as they are. */
+export async function setTaskArchived(userId: string, id: string, body: RequestBody) {
+  return mutateAccount(userId, async (tx) => {
+    const scope = await loadScope(tx, userId, { taskIds: [id] })
+    const task = scope.tasks.get(id)
+    if (!task) throw notFound("Task not found")
+    const { archived } = archiveTaskSchema.parse(body())
+    if (task.row.parentId) throw invalid("Only a top-level task can be archived or restored")
+
+    if (archived !== (task.row.archivedAt !== null)) {
+      // Titles may have been taken by new items while these were archived.
+      if (!archived) {
+        await validateUniqueTaskTitle(userId, task.row.title, null, id, tx)
+        for (const { row } of scope.habits.values()) await validateUniqueHabitTitle(userId, row.title, row.id, tx)
+      }
+      const archivedAt = archived ? new Date() : null
+      // Ranking uses updatedAt, which a Prisma update would advance.
+      await tx.$executeRaw`
+        UPDATE "tasks" SET "archivedAt" = ${archivedAt?.toISOString() ?? null}::text::timestamp
+        WHERE "userId" = ${userId} AND "id" = ANY(${[...scope.tasks.keys()]}::text[])`
+      for (const { row } of scope.tasks.values()) row.archivedAt = archivedAt
+    }
     return viewTask(scope, id, { habits: true, children: true })
   })
 }

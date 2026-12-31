@@ -4,6 +4,7 @@ import { calculateHabitPeriodMetrics } from "@/lib/habit-period-metrics"
 import { calculateHabitProgress, sumHabitLogCounts } from "@/lib/progress-model"
 import { prisma } from "@/lib/prisma"
 import { mutateAccount } from "@/lib/server/domain/account-transaction"
+import { LIVE_HABIT } from "@/lib/server/domain/archive"
 import { invalid, notFound } from "@/lib/server/domain/domain-error"
 import { reconcileScope } from "@/lib/server/domain/hierarchy-reconcile"
 import {
@@ -17,6 +18,7 @@ import type { RequestBody } from "@/lib/server/domain/http"
 import { listResponse } from "@/lib/server/domain/item-list"
 import {
   assertGroupMatchesParent,
+  assertParentLive,
   assertWithinBounds,
   effectiveBounds,
   groupIsInherited,
@@ -52,6 +54,7 @@ export async function listHabits(userId: string, searchParams: URLSearchParams) 
   const habits = await prisma.habit.findMany({
     where: {
       userId,
+      ...LIVE_HABIT,
       ...(groupId && { groupId }),
       ...(parentTaskId !== null && { parentTaskId: parentTaskId === "null" ? null : parentTaskId }),
       ...(type && { type: type as HabitType }),
@@ -143,6 +146,7 @@ export async function createHabit(userId: string, body: RequestBody) {
       : emptyScope(userId)
     const parent = input.parentTaskId ? scope.tasks.get(input.parentTaskId) : undefined
     if (input.parentTaskId && !parent) throw notFound("Parent task not found")
+    assertParentLive(parent)
     const parentGroupId = parent?.row.groupId ?? null
     if (parent) {
       assertWithinBounds(HABIT_NOUN, startDate, endDate, effectiveBounds(scope, parent.row.id))
@@ -204,6 +208,7 @@ export async function updateHabit(userId: string, id: string, body: RequestBody)
     }
     const parent = parentTaskId ? scope.tasks.get(parentTaskId) : undefined
     if (parentTaskId && !parent) throw notFound("Parent task not found")
+    if (parentChanged) assertParentLive(parent)
     const parentGroupId = parent?.row.groupId ?? null
     if (parent) {
       assertWithinBounds(HABIT_NOUN, startDate, endDate, effectiveBounds(scope, parent.row.id))

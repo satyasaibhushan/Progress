@@ -19,6 +19,7 @@ interface TaskTreeProps {
   level?: number;
   onEdit?: (task: Task) => void;
   onDelete?: (task: Task) => void;
+  onArchive?: (task: Task, archived: boolean) => void;
   onProgressUpdate?: (taskId: string, progress: number) => void;
   expandedTasks?: Set<string>;
   onToggleExpand?: (taskId: string) => void;
@@ -76,6 +77,7 @@ export function TaskTree({
   level = 0,
   onEdit,
   onDelete,
+  onArchive,
   onProgressUpdate,
   expandedTasks = new Set(),
   onToggleExpand,
@@ -109,6 +111,7 @@ export function TaskTree({
     const taskHasChildren = hasChildren(task);
     const taskHasHabits = hasHabits(task);
     const isExpanded = expandedTasks.has(task.id);
+    const isArchived = Boolean(task.archivedAt);
     const group = groups.find((g) => g.id === task.groupId);
     // Get habits linked to this task
     // Prisma relation should already filter by parentTaskId, but we'll use all habits from the relation
@@ -179,12 +182,13 @@ export function TaskTree({
               hasChildren={taskHasChildren}
               calculatedProgress={calculatedProgress}
               isLeaf={isLeaf}
-              onEdit={() => onEdit?.(task)}
+              onEdit={isArchived ? undefined : () => onEdit?.(task)}
               onDelete={() => onDelete?.(task)}
-              onProgressUpdate={isLeaf ? (progress) => onProgressUpdate?.(task.id, progress) : undefined}
+              onArchive={onArchive && !task.parentId ? () => onArchive(task, !isArchived) : undefined}
+              onProgressUpdate={isLeaf && !isArchived ? (progress) => onProgressUpdate?.(task.id, progress) : undefined}
               onHabitClick={onHabitClick}
-              onAddTask={onAddTask ? () => onAddTask(task) : undefined}
-              onAddHabit={onAddHabit ? () => onAddHabit(task) : undefined}
+              onAddTask={onAddTask && !isArchived ? () => onAddTask(task) : undefined}
+              onAddHabit={onAddHabit && !isArchived ? () => onAddHabit(task) : undefined}
               crossOut={shouldCrossOut}
             />
           </div>

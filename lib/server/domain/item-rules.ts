@@ -48,6 +48,11 @@ export function groupIsInherited(noun: ItemNoun, inheritedGroupId: string, exist
   )
 }
 
+/** An archived tree does not change shape until it is restored. */
+export function assertParentLive(parent: ScopeTask | undefined): void {
+  if (parent?.row.archivedAt) throw invalid("The parent task is archived. Restore it first.")
+}
+
 /** A requested group, including null, may not contradict the parent's group. */
 export function assertGroupMatchesParent(
   noun: ItemNoun,

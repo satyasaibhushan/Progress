@@ -47,7 +47,7 @@ type ScopeResult = {
 }
 
 const DATE_COLUMNS = new Set(["startDate", "deadline", "endDate", "date"])
-const TIMESTAMP_COLUMNS = new Set(["createdAt", "updatedAt"])
+const TIMESTAMP_COLUMNS = new Set(["createdAt", "updatedAt", "archivedAt"])
 const BIGINT_COLUMNS = new Set(["total_weight", "weighted_progress"])
 
 /** Built from parts because years past 9999 are not parseable as ISO strings. */

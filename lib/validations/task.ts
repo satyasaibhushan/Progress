@@ -29,6 +29,8 @@ export const createTaskSchema = z.object({
   labelIds: z.array(z.string()).optional(),
 })
 
+export const archiveTaskSchema = z.object({ archived: z.boolean() })
+
 export const updateTaskSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(200, "Title too long").optional(),
   description: z.string().max(2000, "Description too long").optional().nullable(),

@@ -1,5 +1,6 @@
 import { prisma } from "./prisma"
 import { calculateHabitProgress, sumHabitLogCounts } from "./progress-model"
+import { LIVE_HABIT, LIVE_TASK } from "@/lib/server/domain/archive"
 
 interface SuggestionItem {
   id: string
@@ -73,6 +74,7 @@ async function getLeafTasks(userId: string): Promise<SuggestionItem[]> {
   const tasks = await prisma.task.findMany({
     where: {
       userId,
+      ...LIVE_TASK,
       deadline: { not: null }, // Only tasks with deadlines
     },
     select: {
@@ -143,6 +145,7 @@ async function getLeafHabits(userId: string): Promise<SuggestionItem[]> {
   const habits = await prisma.habit.findMany({
     where: {
       userId,
+      ...LIVE_HABIT,
       endDate: { not: null }, // Only habits with endDate
     },
     select: {

@@ -38,6 +38,7 @@ export interface Task {
   progress: number;
   startDate?: string;
   deadline?: string;
+  archivedAt?: string | null;
   groupId?: string;
   parentId?: string;
   userId?: string;

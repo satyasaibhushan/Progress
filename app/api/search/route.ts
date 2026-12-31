@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, handleApiError } from "@/lib/api-helpers";
+import { LIVE_HABIT } from "@/lib/server/domain/archive";
 
 export interface SearchResult {
   id: string;
@@ -59,6 +60,7 @@ export async function GET(request: Request) {
       prisma.habit.findMany({
       where: {
         userId,
+        AND: LIVE_HABIT,
         OR: [
           {
             title: {

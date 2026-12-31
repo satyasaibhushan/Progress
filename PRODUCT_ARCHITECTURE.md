@@ -354,6 +354,8 @@ Key Changes:
 │   │                         (         ?include=children for nested)
 │   └── [id]
 │       ├── route.ts          (GET, PUT, DELETE)
+│       ├── archive
+│       │   └── route.ts      (PUT {archived} for a top-level task and its tree)
 │       └── labels
 │           └── route.ts      (POST add, DELETE remove label)
 ├── habits
@@ -518,6 +520,10 @@ Configuration and client setup are documented in `docs/mcp.md`.
 ---
 
 ## Progress Calculation Logic
+
+### Archived Tasks
+
+Archiving a top-level task sets `archivedAt` on it and every task below it. The tree and its linked habits then leave the lists, dashboard, analytics, suggestions, groups, labels and MCP results, and appear only under the Archived tab and, for tasks, in search. Nothing else about them changes, and restoring clears `archivedAt`. An archived top-level task or its habits do not hold their titles; restoring is refused while a live item has the same one.
 
 ### Task Progress (Canonical Leaf Model)
 

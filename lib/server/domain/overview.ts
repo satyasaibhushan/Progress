@@ -3,6 +3,7 @@ import { calculateHabitPeriodMetrics } from "@/lib/habit-period-metrics"
 import { prisma } from "@/lib/prisma"
 import { deriveProgressModel } from "@/lib/progress-model"
 import { progressTask, progressHabit } from "@/lib/server/labels-groups/progress"
+import { LIVE_HABIT, LIVE_TASK } from "@/lib/server/domain/archive"
 import { summarizeGroups, summarizeLabels } from "@/lib/server/labels-groups/summaries"
 import { createHabitComparator, wholePercent } from "@/lib/server/ranking/habit-ranking"
 import { getUserTimezone } from "@/lib/user-timezone"
@@ -13,7 +14,7 @@ const named = { id: true, name: true, color: true } as const
 export async function loadOverview(userId: string) {
   const [tasks, habits, groups, labels, timeZone] = await Promise.all([
     prisma.task.findMany({
-      where: { userId },
+      where: { userId, ...LIVE_TASK },
       select: {
         ...progressTask, groupId: true, deadline: true,
         taskLabels: { select: { labelId: true } },
@@ -21,7 +22,7 @@ export async function loadOverview(userId: string) {
       orderBy: [{ importance: "desc" }, { createdAt: "desc" }],
     }),
     prisma.habit.findMany({
-      where: { userId },
+      where: { userId, ...LIVE_HABIT },
       select: {
         ...progressHabit, title: true, groupId: true, type: true, activeDays: true,
         startDate: true, endDate: true, createdAt: true, updatedAt: true,

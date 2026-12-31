@@ -46,6 +46,8 @@ marked read-only. They derive the internal user from the access token rather tha
 | `get_progress_item` | One task or habit; habit details include at most 30 recent logs |
 | `set_habit_day` | Sets one habit's count for one day, with 0 clearing it, and returns the count before |
 
+Archived tasks and their linked habits are left out of the four read tools.
+
 `set_habit_day` also requires `progress:log` and is listed only for connections
 that have it. A client has to register and authorize with
 `progress:read progress:log`, and the consent screen then says so. The scope is

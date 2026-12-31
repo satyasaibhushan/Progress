@@ -3,6 +3,7 @@ import { calculateHabitPeriodMetrics } from "@/lib/habit-period-metrics"
 import { deriveProgressModel } from "@/lib/progress-model"
 import { createHabitComparator } from "@/lib/server/ranking/habit-ranking"
 import { createTaskComparator } from "@/lib/server/ranking/task-ranking"
+import { LIVE_HABIT, LIVE_TASK } from "@/lib/server/domain/archive"
 import { toDateOnlyString } from "@/lib/date-only"
 
 export const MCP_ITEM_STATUSES = ["all", "active", "future", "completed"] as const
@@ -31,7 +32,7 @@ async function loadProgressData(userId: string) {
       },
     }),
     prisma.task.findMany({
-      where: { userId },
+      where: { userId, ...LIVE_TASK },
       select: {
         id: true,
         title: true,
@@ -71,7 +72,7 @@ async function loadProgressData(userId: string) {
       },
     }),
     prisma.habit.findMany({
-      where: { userId },
+      where: { userId, ...LIVE_HABIT },
       select: {
         id: true,
         title: true,

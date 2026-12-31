@@ -18,6 +18,7 @@ interface TaskTabsPanelProps {
   onToggleExpand: (taskId: string) => void;
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
+  onArchive: (task: Task, archived: boolean) => void;
   onProgressUpdate: (taskId: string, newProgress: number) => Promise<void>;
   taskRefs: Record<string, HTMLDivElement | null>;
   onHabitClick: (habitId: string) => void;
@@ -38,6 +39,7 @@ function renderStatusContent({
   onToggleExpand,
   onEdit,
   onDelete,
+  onArchive,
   onProgressUpdate,
   taskRefs,
   onHabitClick,
@@ -55,6 +57,7 @@ function renderStatusContent({
   onToggleExpand: (taskId: string) => void;
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
+  onArchive: (task: Task, archived: boolean) => void;
   onProgressUpdate: (taskId: string, newProgress: number) => Promise<void>;
   taskRefs: Record<string, HTMLDivElement | null>;
   onHabitClick: (habitId: string) => void;
@@ -88,6 +91,7 @@ function renderStatusContent({
           onToggleExpand={onToggleExpand}
           onEdit={onEdit}
           onDelete={onDelete}
+          onArchive={onArchive}
           onProgressUpdate={onProgressUpdate}
           taskRefs={taskRefs}
           onHabitClick={onHabitClick}
@@ -111,6 +115,7 @@ export function TaskTabsPanel({
   onToggleExpand,
   onEdit,
   onDelete,
+  onArchive,
   onProgressUpdate,
   taskRefs,
   onHabitClick,
@@ -122,7 +127,7 @@ export function TaskTabsPanel({
 }: TaskTabsPanelProps) {
   return (
     <Tabs value={activeTab} onValueChange={(value) => onTabChange(value as TaskStatus)} className="w-full">
-      <TabsList className="grid w-full grid-cols-3">
+      <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-4">
         <TabsTrigger value="active">
           Active
           <span className="ml-2 text-xs text-muted-foreground">({statusCounts.active})</span>
@@ -134,6 +139,10 @@ export function TaskTabsPanel({
         <TabsTrigger value="completed">
           Completed
           <span className="ml-2 text-xs text-muted-foreground">({statusCounts.completed})</span>
+        </TabsTrigger>
+        <TabsTrigger value="archived">
+          Archived
+          <span className="ml-2 text-xs text-muted-foreground">({statusCounts.archived})</span>
         </TabsTrigger>
       </TabsList>
 
@@ -148,6 +157,7 @@ export function TaskTabsPanel({
           onToggleExpand,
           onEdit,
           onDelete,
+          onArchive,
           onProgressUpdate,
           taskRefs,
           onHabitClick,
@@ -169,6 +179,7 @@ export function TaskTabsPanel({
           onToggleExpand,
           onEdit,
           onDelete,
+          onArchive,
           onProgressUpdate,
           taskRefs,
           onHabitClick,
@@ -190,6 +201,29 @@ export function TaskTabsPanel({
           onToggleExpand,
           onEdit,
           onDelete,
+          onArchive,
+          onProgressUpdate,
+          taskRefs,
+          onHabitClick,
+          onAddTask,
+          onAddHabit,
+          highlightedHabitId,
+          isTaskCompleted,
+        })}
+      </TabsContent>
+
+      <TabsContent value="archived" className="space-y-4 mt-6">
+        {renderStatusContent({
+          status: "archived",
+          emptyLabel: "No archived tasks",
+          taskPages,
+          loadTaskPage,
+          groups,
+          expandedTasks,
+          onToggleExpand,
+          onEdit,
+          onDelete,
+          onArchive,
           onProgressUpdate,
           taskRefs,
           onHabitClick,

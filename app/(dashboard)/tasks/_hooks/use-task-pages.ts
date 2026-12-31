@@ -16,12 +16,14 @@ export function useTaskPages(activeTab: TaskStatus) {
     active: createEmptyTaskPageState(),
     future: createEmptyTaskPageState(),
     completed: createEmptyTaskPageState(),
+    archived: createEmptyTaskPageState(),
   });
   const taskPagesRef = useRef(taskPages);
   const [statusCounts, setStatusCounts] = useState<Record<TaskStatus, number>>({
     active: 0,
     future: 0,
     completed: 0,
+    archived: 0,
   });
 
   const loadTaskPage = useCallback(

@@ -7,6 +7,7 @@ import { getAuthenticatedUser, handleApiError } from "@/lib/api-helpers"
 import { summarizeLabels } from "@/lib/server/labels-groups/summaries"
 import { progressTask, progressHabit, summaryProgress } from "@/lib/server/labels-groups/progress"
 import { mutateAccount } from "@/lib/server/domain/account-transaction"
+import { LIVE_HABIT, LIVE_TASK } from "@/lib/server/domain/archive"
 import { invalid } from "@/lib/server/domain/domain-error"
 
 // GET /api/labels - Get all labels for the authenticated user
@@ -35,11 +36,11 @@ export async function GET() {
 
     const [tasks, habits] = await Promise.all([
       prisma.task.findMany({
-        where: { userId },
+        where: { userId, ...LIVE_TASK },
         select: { ...progressTask, taskLabels: { select: { labelId: true } } },
       }),
       prisma.habit.findMany({
-        where: { userId },
+        where: { userId, ...LIVE_HABIT },
         select: { ...progressHabit, habitLabels: { select: { labelId: true } } },
       }),
     ])

@@ -50,7 +50,7 @@ test("a created task is returned in the public shape", async () => {
   assert.ok(id && createdAt && updatedAt && userId)
   assert.deepEqual(fields, {
     title: "Goal", description: "Test goal", importance: 90, progress: 0, total_weight: null, weighted_progress: null,
-    startDate: daysFromToday(0), deadline: daysFromToday(30), groupId: group.id, parentId: null,
+    startDate: daysFromToday(0), deadline: daysFromToday(30), groupId: group.id, parentId: null, archivedAt: null,
     group: { id: group.id, name: "Work", color: "#3b82f6" }, parent: null, labels: [],
     _count: { children: 0, habits: 0 },
   })
@@ -143,7 +143,7 @@ test("task lists filter, nest, count by status and paginate", async () => {
 
   const active = await expectStatus(200, lister.get("/api/tasks?parentId=null&include=children&status=active"))
   assert.deepEqual(titles(active), ["Root"])
-  assert.deepEqual(active.statusCounts, { active: 1, future: 1, completed: 1 })
+  assert.deepEqual(active.statusCounts, { active: 1, future: 1, completed: 1, archived: 0 })
   assert.equal(active.data[0].children[0].id, child.id)
 
   const page = await expectStatus(200, lister.get("/api/tasks?parentId=null&paginate=true&limit=2"))

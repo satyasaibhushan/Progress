@@ -12,7 +12,7 @@ export interface TaskPageState {
 }
 
 export const TASKS_PAGE_SIZE = 8;
-export const TASK_STATUSES: TaskStatus[] = ["active", "future", "completed"];
+export const TASK_STATUSES: TaskStatus[] = ["active", "future", "completed", "archived"];
 
 export { getAllLeafTasks };
 
@@ -49,6 +49,7 @@ export function mergeUniqueTasksById(existing: Task[], incoming: Task[]): Task[]
 }
 
 export function getTaskStatus(task: Task): TaskStatus {
+  if (task.archivedAt) return "archived";
   const progress = Math.min(100, Math.max(0, task.progress || 0));
   if (progress >= 100) return "completed";
   if (isPending(task.startDate)) return "future";

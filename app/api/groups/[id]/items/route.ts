@@ -7,6 +7,7 @@ import { serializeTasks, serializeHabits } from "@/lib/utils"
 import { buildTaskGraph, hasGroupInTaskAncestry } from "@/lib/server/labels-groups/membership"
 import { buildTaskTree, groupTasksByParentId } from "@/lib/server/tree/task-tree"
 import { deriveProgressModel } from "@/lib/progress-model"
+import { LIVE_HABIT, LIVE_TASK } from "@/lib/server/domain/archive"
 
 // GET /api/groups/[id]/items - Get all tasks and habits for a group (including inherited)
 export async function GET(
@@ -33,6 +34,7 @@ export async function GET(
     const allTasks = await prisma.task.findMany({
       where: {
         userId,
+        ...LIVE_TASK,
       },
       include: {
         group: {
@@ -124,6 +126,7 @@ export async function GET(
     const allHabits = await prisma.habit.findMany({
       where: {
         userId,
+        ...LIVE_HABIT,
       },
       include: {
         habitLabels: {

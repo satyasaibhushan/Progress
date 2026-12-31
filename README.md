@@ -21,6 +21,7 @@ Live at https://progress.bhushan.fun, behind Google sign-in. The one public page
 - 🎯 Progress tracking with automatic inheritance
 - 📅 Start dates and deadlines
 - 🏷️ Labels and groups for organization
+- 🗄️ Archive a finished goal with everything under it, and restore it later
 - 🔍 Global search across all tasks
 
 ### Habit Tracking

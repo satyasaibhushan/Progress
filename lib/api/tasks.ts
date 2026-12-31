@@ -25,7 +25,7 @@ export interface TaskFilters {
   includeHabits?: boolean;
 }
 
-export type TaskStatus = "active" | "future" | "completed";
+export type TaskStatus = "active" | "future" | "completed" | "archived";
 
 export interface TaskPageFilters extends TaskFilters {
   status: TaskStatus;
@@ -100,7 +100,7 @@ export async function getTaskPage(filters: TaskPageFilters): Promise<TaskPageRes
   }
   const payload = await response.json();
   const pageInfo = payload.pageInfo || {};
-  const statusCounts = payload.statusCounts || { active: 0, future: 0, completed: 0 };
+  const statusCounts = payload.statusCounts || { active: 0, future: 0, completed: 0, archived: 0 };
   return {
     items: payload.data || [],
     nextCursor: pageInfo.nextCursor ?? null,
@@ -134,6 +134,15 @@ export async function updateTask(input: UpdateTaskInput): Promise<Task> {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
+  });
+  return handleResponse<Task>(response);
+}
+
+export async function setTaskArchived(id: string, archived: boolean): Promise<Task> {
+  const response = await fetch(`/api/tasks/${id}/archive`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ archived }),
   });
   return handleResponse<Task>(response);
 }

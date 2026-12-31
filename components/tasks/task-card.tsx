@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ImportanceIndicator } from "@/components/shared/importance-indicator";
 import { UnifiedProgressBar } from "@/components/shared/unified-progress-bar";
-import { Calendar, Folder, MoreVertical, CheckCircle2, Circle, Clock, Plus, Edit, Trash2 } from "lucide-react";
+import { Calendar, Folder, MoreVertical, CheckCircle2, Circle, Clock, Plus, Edit, Trash2, Archive, ArchiveRestore } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { cn } from "@/lib/utils";
 import { isPending } from "@/lib/date-helpers";
@@ -29,6 +29,7 @@ interface TaskCardProps {
   isLeaf?: boolean;
   onEdit?: () => void;
   onDelete?: () => void;
+  onArchive?: () => void;
   onProgressUpdate?: (progress: number) => void;
   onHabitClick?: (habitId: string) => void;
   onAddTask?: () => void;
@@ -44,6 +45,7 @@ export function TaskCard({
   isLeaf = false,
   onEdit,
   onDelete,
+  onArchive,
   onProgressUpdate,
   onAddTask,
   onAddHabit,
@@ -196,6 +198,14 @@ export function TaskCard({
                     <DropdownMenuItem onClick={onEdit}>
                       <Edit className="w-4 h-4 mr-2" />
                       Edit
+                    </DropdownMenuItem>
+                  )}
+                  {onArchive && (
+                    <DropdownMenuItem onClick={onArchive}>
+                      {task.archivedAt
+                        ? <ArchiveRestore className="w-4 h-4 mr-2" />
+                        : <Archive className="w-4 h-4 mr-2" />}
+                      {task.archivedAt ? "Restore" : "Archive"}
                     </DropdownMenuItem>
                   )}
                   {onDelete && (

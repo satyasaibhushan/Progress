@@ -8,6 +8,7 @@ import {
   getTasks,
   updateTask,
   deleteTask,
+  setTaskArchived,
   createTask,
   CreateTaskInput,
   TaskStatus,
@@ -61,6 +62,7 @@ export function TasksPageContent() {
     parentTask: Task;
     childType: "task" | "habit";
   } | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const taskRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
@@ -324,6 +326,18 @@ export function TasksPageContent() {
     }
   };
 
+  const handleArchive = async (task: Task, archived: boolean) => {
+    setArchiveError(null);
+    try {
+      await setTaskArchived(task.id, archived);
+      await refreshInitializedTaskPages();
+      setTaskOptions([]);
+    } catch (error) {
+      console.error("Error archiving task:", error);
+      setArchiveError(error instanceof Error ? error.message : "Could not update the task");
+    }
+  };
+
   const handleProgressUpdate = async (taskId: string, newProgress: number) => {
     try {
       await updateTask({ id: taskId, progress: newProgress });
@@ -350,7 +364,7 @@ export function TasksPageContent() {
     };
   }, [setHeaderRightAction]);
 
-  const totalTaskCount = statusCounts.active + statusCounts.future + statusCounts.completed;
+  const totalTaskCount = statusCounts.active + statusCounts.future + statusCounts.completed + statusCounts.archived;
   const hasAnyInitializedTaskPage = TASK_STATUSES.some((status) => taskPages[status].initialized);
   const anyTaskPageLoading = TASK_STATUSES.some((status) => taskPages[status].loadingMore);
   const isInitialTaskDataPending =
@@ -369,6 +383,7 @@ export function TasksPageContent() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
+      {archiveError && <p role="alert" className="text-sm text-red-600">{archiveError}</p>}
       {totalTaskCount === 0 ? (
         <EmptyState
           icon={CheckSquare}
@@ -390,6 +405,7 @@ export function TasksPageContent() {
           onToggleExpand={handleToggleExpand}
           onEdit={setEditingTask}
           onDelete={setDeletingTask}
+          onArchive={handleArchive}
           onProgressUpdate={handleProgressUpdate}
           taskRefs={taskRefs.current}
           onHabitClick={(habitId) => router.push(`/habits?highlight=${habitId}`)}
