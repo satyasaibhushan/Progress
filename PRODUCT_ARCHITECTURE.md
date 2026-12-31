@@ -44,7 +44,7 @@
 │  │  - /api/habits              (CRUD + Logging)        │   │
 │  │  - /api/labels              (CRUD)                  │   │
 │  │  - /api/suggestions         (Algorithm)             │   │
-│  │  - /mcp                     (Read-only MCP tools)    │   │
+│  │  - /mcp                     (MCP tools)              │   │
 │  └─────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────┘
                               ↕
@@ -508,7 +508,7 @@ Key Changes:
 - Progress issues 15-minute RS256 access tokens and rotating opaque refresh tokens with a 30-day absolute family lifetime.
 - Every MCP request verifies signature, issuer, audience, lifetime, client, the `progress:read` scope, and that the internal user still exists.
 - Auth.js session cookies and Google access tokens are not accepted as MCP credentials.
-- All exposed MCP tools are read-only and enforce the resolved `userId` in Prisma queries.
+- The MCP tools enforce the resolved `userId` in Prisma queries. They are read-only, except for logging habits (`progress:log`) and for adding and archiving (`progress:edit`). None deletes.
 
 Configuration and client setup are documented in `docs/mcp.md`.
 

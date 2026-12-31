@@ -5,6 +5,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
 import { createProgressMcpServer, type ProgressMcpDataSource } from "../lib/mcp/server"
 import { readMcpAuthConfig } from "../lib/mcp/config"
 import type { McpPrincipal } from "../lib/mcp/auth"
+import { ValidationError } from "../lib/errors"
 import { DomainError } from "../lib/server/domain/domain-error"
 
 const config = readMcpAuthConfig({
@@ -108,6 +109,20 @@ function createDataSource() {
       if (input.count > 5) throw new DomainError(400, "Max count per day is 5")
       if (input.id === "broken") throw new Error("connection lost")
       return { habitId: input.id, previousCount: 1, count: input.count }
+    },
+    async addTask(userId, input) {
+      calls.push({ action: "addTask", userId, input })
+      if (input.title === "Taken") throw new ValidationError("A task with this title already exists at this level")
+      if (input.title === "Broken") throw new Error("connection lost")
+      return { id: input.id }
+    },
+    async addHabit(userId, input) {
+      calls.push({ action: "addHabit", userId, input })
+      return { id: input.id }
+    },
+    async setTaskArchived(userId, input) {
+      calls.push({ action: "setTaskArchived", userId, input })
+      return { ...input, changed: true }
     },
   }
 
@@ -248,4 +263,45 @@ test("set_habit_day sets the user's day and tells a refusal from a failure", asy
   const before = calls.length
   for (const bad of [{ count: -1 }, { count: 1.5 }, { date: "today" }]) assert.equal((await call(bad))?.isError, true)
   assert.equal(calls.length, before)
+})
+
+const editScopes = ["progress:read", "progress:edit"]
+const NEW_ID = "a".repeat(32)
+const callTool = (name: string, args: Record<string, unknown>) => ({
+  jsonrpc: "2.0", id: 6, method: "tools/call", params: { name, arguments: args },
+})
+
+test("adding and archiving exist only for a connection that was granted them, and nothing deletes", async () => {
+  const { dataSource, calls } = createDataSource()
+  const names = async (scopes: string[]) => (await invokeMcp(
+    { jsonrpc: "2.0", id: 7, method: "tools/list", params: {} }, dataSource, { ...authInfo, scopes }, scopes,
+  )).body.result?.tools?.slice(4).map(({ name }) => name)
+  assert.deepEqual(await names(logScopes), ["set_habit_day"])
+  assert.deepEqual(await names(editScopes), ["add_task", "add_habit", "set_task_archived"])
+
+  for (const [name, args] of [
+    ["add_task", { id: NEW_ID, title: "Read" }],
+    ["add_habit", { id: NEW_ID, title: "Pages", type: "DAILY", targetCount: 30 }],
+    ["set_task_archived", { id: "task-1", archived: true }],
+  ] as const) {
+    const logOnly = await invokeMcp(callTool(name, args), dataSource, { ...authInfo, scopes: logScopes }, logScopes)
+    assert.ok(logOnly.body.error || logOnly.body.result?.isError)
+    const stale = await invokeMcp(callTool(name, args), dataSource, authInfo, editScopes)
+    assert.equal(stale.body.result?.isError, true)
+  }
+  assert.deepEqual(calls, [])
+})
+
+test("adding a task tells a refusal from a failure", async () => {
+  const { dataSource, calls } = createDataSource()
+  const add = async (args: Record<string, unknown>) => (await invokeMcp(
+    callTool("add_task", { id: NEW_ID, title: "Read", ...args }), dataSource, { ...authInfo, scopes: editScopes }, editScopes,
+  )).body.result
+  assert.deepEqual((await add({ parentId: "task-1" }))?.structuredContent, { id: NEW_ID })
+  assert.deepEqual(calls, [{ action: "addTask", userId: "progress-user", input: { id: NEW_ID, title: "Read", parentId: "task-1" } }])
+  assert.deepEqual((await add({ title: "Taken" }))?.structuredContent, { refused: "A task with this title already exists at this level" })
+  const failed = await add({ title: "Broken" })
+  assert.deepEqual([failed?.isError, failed?.structuredContent], [true, undefined])
+  for (const bad of [{ id: "short" }, { title: "" }, { deadline: "tomorrow" }]) assert.equal((await add(bad))?.isError, true)
+  assert.equal(calls.length, 3)
 })

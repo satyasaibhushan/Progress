@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
+import { HabitType } from "@prisma/client"
 import { z } from "zod"
 import {
   getBearerChallenge,
@@ -9,9 +10,11 @@ import {
   logMcpAuditEvent,
   type McpPrincipal,
 } from "@/lib/mcp/auth"
-import { HABIT_LOG_SCOPE } from "@/lib/oauth/config"
+import { ValidationError } from "@/lib/errors"
+import { EDIT_SCOPE, HABIT_LOG_SCOPE } from "@/lib/oauth/config"
 import { DomainError } from "@/lib/server/domain/domain-error"
 import { setHabitDay } from "@/lib/server/domain/habit-logs"
+import { addHabit, addTask, setTaskArchived } from "@/lib/mcp/progress-changes"
 import {
   getProgressItem,
   getProgressOverview,
@@ -29,8 +32,11 @@ export type ProgressMcpDataSource = {
   overview(userId: string): Promise<JsonObject>
   listTasks(userId: string, options: McpListOptions): Promise<JsonObject>
   listHabits(userId: string, options: McpHabitListOptions): Promise<JsonObject>
-  getItem(userId: string, kind: "task" | "habit", id: string): Promise<JsonObject>
+  getItem(userId: string, kind: "task" | "habit", id: string, includeArchived?: boolean): Promise<JsonObject>
   setHabitDay(userId: string, input: Parameters<typeof setHabitDay>[1]): Promise<JsonObject>
+  addTask(userId: string, input: Parameters<typeof addTask>[1]): Promise<JsonObject>
+  addHabit(userId: string, input: Parameters<typeof addHabit>[1]): Promise<JsonObject>
+  setTaskArchived(userId: string, input: Parameters<typeof setTaskArchived>[1]): Promise<JsonObject>
 }
 
 const defaultDataSource: ProgressMcpDataSource = {
@@ -39,6 +45,9 @@ const defaultDataSource: ProgressMcpDataSource = {
   listHabits: listProgressHabits,
   getItem: getProgressItem,
   setHabitDay,
+  addTask,
+  addHabit,
+  setTaskArchived,
 }
 
 const readOnlyAnnotations = {
@@ -89,6 +98,14 @@ function toolAuthError(config: McpAuthConfig, message: string) {
       ],
     },
   }
+}
+
+/** An expected refusal, in words for the caller, or null for a fault. */
+function refusalOf(error: unknown): { status: number; message: string } | null {
+  if (error instanceof DomainError) return { status: error.status, message: error.message }
+  if (error instanceof ValidationError) return { status: 400, message: error.message }
+  if (error instanceof z.ZodError) return { status: 400, message: error.issues[0]?.message ?? "Invalid input" }
+  return null
 }
 
 function authorizeTool(
@@ -262,17 +279,19 @@ export function createProgressMcpServer(
       inputSchema: {
         kind: z.enum(["task", "habit"]),
         id: z.string().trim().min(1).max(128),
+        includeArchived: z.boolean().optional()
+          .describe("Also find an archived task, given back with archived: true"),
       },
       annotations: readOnlyAnnotations,
       _meta: metadata,
     },
-    async ({ kind, id }, extra) => {
+    async ({ kind, id, includeArchived }, extra) => {
       const authError = authorizeTool(extra.authInfo, principal, config)
       if (authError) return authError
       const requestId = String(extra.requestId)
 
       try {
-        const data = await dataSource.getItem(principal.userId, kind, id)
+        const data = await dataSource.getItem(principal.userId, kind, id, includeArchived)
         logMcpAuditEvent({
           requestId,
           outcome: "allowed",
@@ -282,6 +301,11 @@ export function createProgressMcpServer(
         })
         return toolResult(data)
       } catch (error) {
+        const refusal = refusalOf(error)
+        if (refusal) {
+          logMcpAuditEvent({ requestId, outcome: "denied", action: "get_progress_item", principal, status: refusal.status })
+          return { ...toolResult({ refused: refusal.message }), isError: true }
+        }
         logMcpAuditEvent({
           requestId,
           outcome: "error",
@@ -294,7 +318,39 @@ export function createProgressMcpServer(
     },
   )
 
-  // A read-only connection is not even told that this exists.
+  async function runChange(
+    action: string,
+    scopes: string[],
+    extra: { authInfo?: AuthInfo; requestId: string | number },
+    run: () => Promise<JsonObject>,
+  ) {
+    const authError = authorizeTool(extra.authInfo, principal, config, scopes)
+    if (authError) return authError
+    const audit = (outcome: "allowed" | "denied" | "error", status: number) => logMcpAuditEvent({
+      requestId: String(extra.requestId),
+      outcome,
+      action,
+      principal,
+      status,
+    })
+
+    try {
+      const data = await run()
+      audit("allowed", 200)
+      return toolResult(data)
+    } catch (error) {
+      const refusal = refusalOf(error)
+      if (refusal) {
+        audit("denied", refusal.status)
+        // Tells a refusal, where nothing changed, from a failure that proves nothing.
+        return { ...toolResult({ refused: refusal.message }), isError: true }
+      }
+      audit("error", 500)
+      throw error
+    }
+  }
+
+  // A connection is not even told of the changes it was not granted.
   if (principal.scopes.includes(HABIT_LOG_SCOPE)) {
     const scopes = [...config.requiredScopes, HABIT_LOG_SCOPE]
 
@@ -313,31 +369,77 @@ export function createProgressMcpServer(
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         _meta: securityMetadata(scopes),
       },
-      async (input, extra) => {
-        const authError = authorizeTool(extra.authInfo, principal, config, scopes)
-        if (authError) return authError
-        const audit = (outcome: "allowed" | "denied" | "error", status: number) => logMcpAuditEvent({
-          requestId: String(extra.requestId),
-          outcome,
-          action: "set_habit_day",
-          principal,
-          status,
-        })
+      (input, extra) => runChange("set_habit_day", scopes, extra, () => dataSource.setHabitDay(principal.userId, input)),
+    )
+  }
 
-        try {
-          const data = await dataSource.setHabitDay(principal.userId, input)
-          audit("allowed", 200)
-          return toolResult(data)
-        } catch (error) {
-          if (error instanceof DomainError) {
-            audit("denied", error.status)
-            // Tells a refusal, where nothing changed, from a failure that proves nothing.
-            return { ...toolResult({ refused: error.message }), isError: true }
-          }
-          audit("error", 500)
-          throw error
-        }
+  if (principal.scopes.includes(EDIT_SCOPE)) {
+    const scopes = [...config.requiredScopes, EDIT_SCOPE]
+    const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    const newId = z.string().regex(/^[a-z0-9]{20,64}$/)
+      .describe("A random id you choose for the new item. The same id again adds nothing more.")
+    const title = z.string().trim().min(1).max(200)
+    const description = z.string().max(2000).optional()
+    const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD").optional()
+
+    server.registerTool(
+      "add_task",
+      {
+        title: "Add a task",
+        description: "Add a top-level task, or a subtask when parentId is given. The progress of a parent is counted from what is under it.",
+        inputSchema: {
+          id: newId,
+          title,
+          description,
+          startDate: date,
+          deadline: date,
+          parentId: z.string().trim().min(1).max(128).optional(),
+        },
+        annotations,
+        _meta: securityMetadata(scopes),
       },
+      (input, extra) => runChange("add_task", scopes, extra, () => dataSource.addTask(principal.userId, input)),
+    )
+
+    server.registerTool(
+      "add_habit",
+      {
+        title: "Add a habit",
+        description: "Add a habit, on its own or under the task parentTaskId names.",
+        inputSchema: {
+          id: newId,
+          title,
+          description,
+          type: z.nativeEnum(HabitType),
+          targetCount: z.number().int().min(1).max(1_000_000).describe("How often in all until it is complete"),
+          countPerPeriod: z.number().int().min(1).max(1000).optional()
+            .describe("How often each week, month or year. Required unless DAILY"),
+          maxCountPerDay: z.number().int().min(1).max(1000).optional(),
+          activeDays: z.array(z.number().int().min(0).max(6)).max(7).optional()
+            .describe("For DAILY: the weekdays it runs, 0 is Sunday. Every day when left out"),
+          startDate: date,
+          endDate: date,
+          parentTaskId: z.string().trim().min(1).max(128).optional(),
+        },
+        annotations,
+        _meta: securityMetadata(scopes),
+      },
+      (input, extra) => runChange("add_habit", scopes, extra, () => dataSource.addHabit(principal.userId, input)),
+    )
+
+    server.registerTool(
+      "set_task_archived",
+      {
+        title: "Archive or restore a task",
+        description: "Archive a top-level task with everything under it, or restore it. Nothing is deleted. changed is false when it already was as asked.",
+        inputSchema: {
+          id: z.string().trim().min(1).max(128),
+          archived: z.boolean(),
+        },
+        annotations,
+        _meta: securityMetadata(scopes),
+      },
+      (input, extra) => runChange("set_task_archived", scopes, extra, () => dataSource.setTaskArchived(principal.userId, input)),
     )
   }
 

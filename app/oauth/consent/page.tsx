@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth"
-import { HABIT_LOG_SCOPE } from "@/lib/oauth/config"
+import { EDIT_SCOPE, HABIT_LOG_SCOPE } from "@/lib/oauth/config"
 import { findOAuthClient } from "@/lib/oauth/clients"
 import { getAuthorizationRequest } from "@/lib/oauth/store"
 import { Button } from "@/components/ui/button"
@@ -47,7 +47,10 @@ export default async function OAuthConsentPage({
     )
   }
 
-  const canLogHabits = pending.scope.split(" ").includes(HABIT_LOG_SCOPE)
+  const scopes = pending.scope.split(" ")
+  const canLogHabits = scopes.includes(HABIT_LOG_SCOPE)
+  const canEdit = scopes.includes(EDIT_SCOPE)
+  const changes = [canLogHabits && "log habits", canEdit && "add and archive goals"].filter(Boolean).join(", and to ")
   const callbackUrl = new URL(pending.redirectUri)
   const isLoopbackCallback = callbackUrl.hostname === "localhost"
     || callbackUrl.hostname === "127.0.0.1"
@@ -59,7 +62,7 @@ export default async function OAuthConsentPage({
         <CardHeader>
           <CardTitle>Connect {client.clientName}</CardTitle>
           <CardDescription>
-            {client.clientName} is requesting {canLogHabits ? "permission to read your Progress account and log habits" : "read-only access to your Progress account"}.
+            {client.clientName} is requesting {changes ? `permission to read your Progress account and to ${changes}` : "read-only access to your Progress account"}.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -70,9 +73,13 @@ export default async function OAuthConsentPage({
               <li>Read your habit progress and streaks</li>
               <li>Read groups, labels, dates, and recent habit logs</li>
               {canLogHabits && <li>Set how often you did a habit on a day, including back to zero</li>}
+              {canEdit && <li>Add goals, subtasks and habits</li>}
+              {canEdit && <li>Archive a goal with everything under it, and restore it</li>}
             </ul>
             <p className="mt-3 text-sm font-medium">
-              {canLogHabits
+              {canEdit
+                ? "It cannot delete anything, or edit the tasks and habits you already have."
+                : canLogHabits
                 ? "It cannot change or delete tasks, habits or anything else."
                 : "It cannot modify or delete data."}
             </p>
@@ -104,7 +111,7 @@ export default async function OAuthConsentPage({
               Cancel
             </Button>
             <Button type="submit" name="decision" value="allow">
-              {canLogHabits ? "Allow reading and habit logging" : "Allow read-only access"}
+              {canEdit ? "Allow reading and these changes" : canLogHabits ? "Allow reading and habit logging" : "Allow read-only access"}
             </Button>
           </form>
         </CardContent>

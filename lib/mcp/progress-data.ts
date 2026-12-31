@@ -4,6 +4,7 @@ import { deriveProgressModel } from "@/lib/progress-model"
 import { createHabitComparator } from "@/lib/server/ranking/habit-ranking"
 import { createTaskComparator } from "@/lib/server/ranking/task-ranking"
 import { LIVE_HABIT, LIVE_TASK } from "@/lib/server/domain/archive"
+import { notFound } from "@/lib/server/domain/domain-error"
 import { toDateOnlyString } from "@/lib/date-only"
 
 export const MCP_ITEM_STATUSES = ["all", "active", "future", "completed"] as const
@@ -337,12 +338,25 @@ export async function getProgressItem(
   userId: string,
   kind: "task" | "habit",
   id: string,
+  includeArchived = false,
 ) {
   const data = await loadProgressData(userId)
 
   if (kind === "task") {
     const task = data.tasks.find((candidate) => candidate.id === id)
-    if (!task) throw new Error("Task not found")
+    if (!task) {
+      const archived = includeArchived && await prisma.task.findFirst({
+        where: { id, userId, NOT: LIVE_TASK },
+        select: { id: true, title: true, parentId: true },
+      })
+      if (!archived) throw notFound("Task not found")
+      return {
+        generatedAt: new Date().toISOString(),
+        timezone: data.timezone,
+        kind,
+        item: { ...archived, archived: true },
+      }
+    }
     return {
       generatedAt: new Date().toISOString(),
       timezone: data.timezone,
@@ -352,7 +366,7 @@ export async function getProgressItem(
   }
 
   const habit = data.habits.find((candidate) => candidate.id === id)
-  if (!habit) throw new Error("Habit not found")
+  if (!habit) throw notFound("Habit not found")
   return {
     generatedAt: new Date().toISOString(),
     timezone: data.timezone,

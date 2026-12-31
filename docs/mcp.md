@@ -1,7 +1,7 @@
 # Progress MCP server
 
 Progress exposes a remote MCP server at `/mcp`. It is read-only unless a client
-asks to log habits and you allow it. The same application
+asks to log habits, or to add and archive, and you allow it. The same application
 acts as the OAuth authorization server and MCP resource server. A user's normal
 Auth.js/Google session authenticates the consent screen; it is never accepted as
 an MCP credential.
@@ -34,7 +34,7 @@ return `403`.
 
 ## Tools
 
-All tools require `progress:read` and are idempotent. All but the last are
+All tools require `progress:read` and are idempotent. The four read tools are
 marked read-only. They derive the internal user from the access token rather than accepting a
 `userId` argument.
 
@@ -45,8 +45,13 @@ marked read-only. They derive the internal user from the access token rather tha
 | `list_habits` | Up to 100 habits, filtered by status, type, and text, with streak and current-period metrics |
 | `get_progress_item` | One task or habit; habit details include at most 30 recent logs |
 | `set_habit_day` | Sets one habit's count for one day, with 0 clearing it, and returns the count before |
+| `add_task` | Adds a top-level task, or a subtask under `parentId` |
+| `add_habit` | Adds a habit, on its own or under `parentTaskId` |
+| `set_task_archived` | Archives a top-level task with everything under it, or restores it, and says whether that changed anything |
 
 Archived tasks and their linked habits are left out of the four read tools.
+`get_progress_item` finds an archived task only with `includeArchived`, and then
+gives its title and `archived: true`.
 
 `set_habit_day` also requires `progress:log` and is listed only for connections
 that have it. A client has to register and authorize with
@@ -55,6 +60,11 @@ advertised in the authorization-server metadata alone, because clients ask for
 everything the protected-resource metadata lists. A connection made for reading
 cannot be widened: it has to be registered again. A refusal, such as a day in
 the future, returns `refused` with its reason and has changed nothing.
+
+`add_task`, `add_habit` and `set_task_archived` require `progress:edit` in the
+same way. No tool deletes, or edits a task or habit that is already there. The
+caller chooses the `id` of what it adds, so the same request twice adds it once
+and an uncertain one can be looked up with `get_progress_item`.
 
 ## Production configuration
 

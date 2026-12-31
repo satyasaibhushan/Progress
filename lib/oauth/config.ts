@@ -1,6 +1,9 @@
 const DEFAULT_SCOPE = "progress:read"
 /** Optional: a client has to ask for it by name, and the consent screen says so. */
 export const HABIT_LOG_SCOPE = "progress:log"
+/** Optional too: adding tasks and habits, and archiving. Nothing here deletes. */
+export const EDIT_SCOPE = "progress:edit"
+const OPTIONAL_SCOPES = [HABIT_LOG_SCOPE, EDIT_SCOPE]
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 const DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 const DEFAULT_REFRESH_TOKEN_REUSE_GRACE_SECONDS = 10
@@ -170,7 +173,7 @@ export function readOAuthServerConfig(
 export function resolveScope(requested: string, config: OAuthServerConfig): string | null {
   const wanted = new Set(requested.split(/\s+/).filter(Boolean))
   if (config.scopes.some((required) => !wanted.has(required))) return null
-  const granted = [...new Set([...config.scopes, HABIT_LOG_SCOPE])].filter((scope) => wanted.has(scope))
+  const granted = [...new Set([...config.scopes, ...OPTIONAL_SCOPES])].filter((scope) => wanted.has(scope))
   return granted.length === wanted.size ? granted.join(" ") : null
 }
 
@@ -187,7 +190,7 @@ export function getAuthorizationServerMetadata(config: OAuthServerConfig) {
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint_auth_methods_supported: ["none"],
-    scopes_supported: [...new Set([...config.scopes, HABIT_LOG_SCOPE])],
+    scopes_supported: [...new Set([...config.scopes, ...OPTIONAL_SCOPES])],
   }
 }
 
@@ -196,7 +199,7 @@ export function getProtectedResourceMetadata(config: OAuthServerConfig) {
     resource: config.resourceUrl.toString(),
     authorization_servers: [config.issuer],
     bearer_methods_supported: ["header"],
-    // Clients ask for everything listed here by default, so habit logging stays out.
+    // Clients ask for everything listed here by default, so what changes something stays out.
     scopes_supported: config.scopes,
   }
 }

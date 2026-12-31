@@ -4,7 +4,7 @@ import { combineDateBounds, UNBOUNDED } from "@/lib/hierarchy-bounds"
 import { calculateHabitProgress } from "@/lib/progress-model"
 import { prisma } from "@/lib/prisma"
 import { mutateAccount } from "@/lib/server/domain/account-transaction"
-import { invalid, notFound } from "@/lib/server/domain/domain-error"
+import { DomainError, invalid, notFound } from "@/lib/server/domain/domain-error"
 import type { RequestBody } from "@/lib/server/domain/http"
 import {
   clampDescendants,
@@ -139,7 +139,8 @@ function assertOrdered(startDate: Date | null, deadline: Date | null): void {
   }
 }
 
-export async function createTask(userId: string, body: RequestBody) {
+/** With an `id` chosen by the caller, a repeated request finds the task it already made. */
+export async function createTask(userId: string, body: RequestBody, id?: string) {
   const { labelIds, ...input } = createTaskSchema.parse(body())
   const startDate = parseDateInputToUTCDate(input.startDate)
   const deadline = parseDateInputToUTCDate(input.deadline)
@@ -148,6 +149,11 @@ export async function createTask(userId: string, body: RequestBody) {
   assertOrdered(startDate, deadline)
 
   return mutateAccount(userId, async (tx, timeZone) => {
+    if (id) {
+      const existing = await tx.task.findUnique({ where: { id }, select: { userId: true } })
+      if (existing && existing.userId !== userId) throw new DomainError(409, "This id is taken")
+      if (existing) return viewTask(await loadScope(tx, userId, { taskIds: [id] }), id)
+    }
     assertDeadlineNotPast(deadline, timeZone, "Cannot create task with deadline in the past")
     await validateUniqueTaskTitle(userId, input.title, input.parentId || null, undefined, tx)
 
@@ -167,6 +173,7 @@ export async function createTask(userId: string, body: RequestBody) {
 
     const task = trackTask(await tx.task.create({
       data: {
+        id,
         title: input.title,
         description: input.description ?? null,
         importance: input.importance,
@@ -266,8 +273,11 @@ export async function updateTask(userId: string, id: string, body: RequestBody) 
   })
 }
 
-/** Hides or brings back a whole tree. Progress, dates, labels and logs stay as they are. */
-export async function setTaskArchived(userId: string, id: string, body: RequestBody) {
+/**
+ * Hides or brings back a whole tree. Progress, dates, labels and logs stay as they are.
+ * `changed` is false when it already was as asked.
+ */
+export async function changeTaskArchived(userId: string, id: string, body: RequestBody) {
   return mutateAccount(userId, async (tx) => {
     const scope = await loadScope(tx, userId, { taskIds: [id] })
     const task = scope.tasks.get(id)
@@ -275,7 +285,8 @@ export async function setTaskArchived(userId: string, id: string, body: RequestB
     const { archived } = archiveTaskSchema.parse(body())
     if (task.row.parentId) throw invalid("Only a top-level task can be archived or restored")
 
-    if (archived !== (task.row.archivedAt !== null)) {
+    const changed = archived !== (task.row.archivedAt !== null)
+    if (changed) {
       // Titles may have been taken by new items while these were archived.
       if (!archived) {
         await validateUniqueTaskTitle(userId, task.row.title, null, id, tx)
@@ -288,9 +299,12 @@ export async function setTaskArchived(userId: string, id: string, body: RequestB
         WHERE "userId" = ${userId} AND "id" = ANY(${[...scope.tasks.keys()]}::text[])`
       for (const { row } of scope.tasks.values()) row.archivedAt = archivedAt
     }
-    return viewTask(scope, id, { habits: true, children: true })
+    return { changed, task: viewTask(scope, id, { habits: true, children: true }) }
   })
 }
+
+export const setTaskArchived = async (userId: string, id: string, body: RequestBody) =>
+  (await changeTaskArchived(userId, id, body)).task
 
 export async function deleteTask(userId: string, id: string): Promise<void> {
   await mutateAccount(userId, async (tx) => {

@@ -301,17 +301,19 @@ test("Progress access tokens reject an incorrect audience or missing scope", asy
   )
 })
 
-test("habit logging is granted only when asked for by name", () => {
+test("changes are granted only when asked for by name", () => {
   const register = (scope?: string) => validateClientRegistration(
     { redirect_uris: ["http://127.0.0.1:8765/callback"], scope },
     config,
   ).scope
   assert.equal(register(), "progress:read")
   assert.equal(register("progress:log progress:read"), "progress:read progress:log")
-  for (const scope of ["progress:log", "progress:read progress:write"]) assert.throws(() => register(scope), OAuthProtocolError)
+  assert.equal(register("progress:edit progress:log progress:read"), "progress:read progress:log progress:edit")
+  assert.equal(register("progress:read progress:edit"), "progress:read progress:edit")
+  for (const scope of ["progress:log", "progress:edit", "progress:read progress:write"]) assert.throws(() => register(scope), OAuthProtocolError)
 
   assert.deepEqual(getProtectedResourceMetadata(config).scopes_supported, ["progress:read"])
-  assert.deepEqual(getAuthorizationServerMetadata(config).scopes_supported, ["progress:read", "progress:log"])
+  assert.deepEqual(getAuthorizationServerMetadata(config).scopes_supported, ["progress:read", "progress:log", "progress:edit"])
 
   const authorize = (scope: string, registered: string) => {
     const url = new URL("https://progress.example.com/oauth/authorize")
@@ -325,4 +327,5 @@ test("habit logging is granted only when asked for by name", () => {
   assert.equal(authorize("progress:read progress:log", "progress:read progress:log"), "progress:read progress:log")
   // A client that registered for reading cannot widen itself later.
   assert.throws(() => authorize("progress:read progress:log", "progress:read"), OAuthProtocolError)
+  assert.throws(() => authorize("progress:read progress:log progress:edit", "progress:read progress:log"), OAuthProtocolError)
 })

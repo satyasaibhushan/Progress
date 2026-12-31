@@ -5,7 +5,7 @@ import { calculateHabitProgress, sumHabitLogCounts } from "@/lib/progress-model"
 import { prisma } from "@/lib/prisma"
 import { mutateAccount } from "@/lib/server/domain/account-transaction"
 import { LIVE_HABIT } from "@/lib/server/domain/archive"
-import { invalid, notFound } from "@/lib/server/domain/domain-error"
+import { DomainError, invalid, notFound } from "@/lib/server/domain/domain-error"
 import { reconcileScope } from "@/lib/server/domain/hierarchy-reconcile"
 import {
   emptyScope,
@@ -130,7 +130,8 @@ function assertOrdered(startDate: Date | null, endDate: Date | null): void {
   }
 }
 
-export async function createHabit(userId: string, body: RequestBody) {
+/** With an `id` chosen by the caller, a repeated request finds the habit it already made. */
+export async function createHabit(userId: string, body: RequestBody, id?: string) {
   const { labelIds, ...input } = createHabitSchema.parse(body())
   const startDate = parseDateInputToUTCDate(input.startDate)
   const endDate = parseDateInputToUTCDate(input.endDate)
@@ -139,6 +140,14 @@ export async function createHabit(userId: string, body: RequestBody) {
   assertOrdered(startDate, endDate)
 
   return mutateAccount(userId, async (tx) => {
+    if (id) {
+      const existing = await tx.habit.findUnique({ where: { id }, select: { userId: true } })
+      if (existing && existing.userId !== userId) throw new DomainError(409, "This id is taken")
+      if (existing) {
+        const made = await loadScope(tx, userId, { habitIds: [id] })
+        return viewHabit(made, made.habits.get(id)!)
+      }
+    }
     await validateUniqueHabitTitle(userId, input.title, undefined, tx)
 
     const scope = input.parentTaskId
@@ -157,6 +166,7 @@ export async function createHabit(userId: string, body: RequestBody) {
 
     const habit = trackHabit(await tx.habit.create({
       data: {
+        id,
         title: input.title,
         description: input.description ?? null,
         type: input.type,
