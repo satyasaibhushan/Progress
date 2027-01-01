@@ -1,0 +1,25 @@
+{
+  "name": "progress-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#*": "./src/*.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "MCP_TEST=1 node --test test/*.test.ts",
+    "mcp": "node src/mcp.ts"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "1.0.2",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

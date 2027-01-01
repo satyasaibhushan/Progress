@@ -1,0 +1,13 @@
+{
+  "name": "progress",
+  "description": "Find archived top-level goals in Progress.",
+  "command": "node",
+  "args": ["src/cli.ts"],
+  "healthArgs": ["health", "--json"],
+  "envNames": ["PROGRESS_NEON_CONFIG", "KAIRA_NEON_CONFIG"],
+  "timeoutMs": 30000,
+  "ops": {
+    "health": { "tier": 0 },
+    "progress_archive": { "tier": 0 }
+  }
+}
